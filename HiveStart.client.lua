@@ -194,7 +194,8 @@ local STARTER_QUESTS = {
 local function questText()
     local rows = {}
     for _, object in ipairs(playerGui:GetDescendants()) do
-        if object:IsA("TextLabel") and object.Visible and object.AbsoluteSize.Y > 0 then
+        local isText = object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox")
+        if isText and object.Visible and object.AbsoluteSize.Y > 0 then
             local visible = true
             local ancestor = object.Parent
             while ancestor and ancestor ~= playerGui do
@@ -211,8 +212,9 @@ local function questText()
     table.sort(rows, function(a,b) return a.y < b.y end)
     local titles, found = {}, {}
     for i,row in ipairs(rows) do
+        local lower = row.text:lower()
         for _,title in ipairs(STARTER_QUESTS) do
-            if row.text:lower() == title:lower() and not found[title] then
+            if lower:find(title:lower(),1,true) and not found[title] then
                 found[title]=true
                 table.insert(titles,{name=title,index=i})
                 break
@@ -220,6 +222,19 @@ local function questText()
         end
     end
     table.sort(titles,function(a,b) return a.index < b.index end)
+    if #titles==0 then
+        local clues={}
+        for _,row in ipairs(rows) do
+            local lower=row.text:lower()
+            if lower:find("quest",1,true) or lower:find("deed",1,true)
+                or lower:find("tutorial",1,true) or lower:find("pollen",1,true)
+                or lower:find("treat",1,true) then
+                table.insert(clues,row.text:sub(1,38))
+                if #clues>=3 then break end
+            end
+        end
+        return ("Quest UI: no starter title ("..#rows.." text items) "..table.concat(clues," | ")):sub(1,180),false
+    end
     local cards, dandelionReady = {}, false
     for n,title in ipairs(titles) do
         local parts={title.name}
@@ -241,7 +256,6 @@ local function questText()
                 and lower:find("talk to black bear",1,true)~=nil
         end
     end
-    if #cards==0 then return "Quest UI: no supported starter quest detected",false end
     return ("Quests: "..table.concat(cards," || ")):sub(1,180),dandelionReady
 end
 
