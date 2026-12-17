@@ -408,7 +408,11 @@ local function run()
     task.spawn(function()
         local module = rs:WaitForChild("ClientStatCache", 10)
         if module and module:IsA("ModuleScript") then
-            local ok, result = pcall(require, module)
+            local ok, result = pcall(function()
+                local loaded = require(module)
+                if loaded.WaitUntilLoad then loaded.WaitUntilLoad() end
+                return loaded
+            end)
             if ok then cache = result end
         end
     end)
