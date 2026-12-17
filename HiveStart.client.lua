@@ -12,70 +12,89 @@ if playerGui:FindFirstChild("HiveStart") then return end
 local gui = Instance.new("ScreenGui")
 gui.Name = "HiveStart"
 gui.ResetOnSpawn = false
-gui.Parent = playerGui
-local label = Instance.new("TextLabel")
-label.Size = UDim2.new(0.9,0,0,204)
-label.Position = UDim2.fromScale(0.05,0.04)
-label.TextWrapped = true
-label.TextSize = 14
-label.TextYAlignment = Enum.TextYAlignment.Top
-label.TextXAlignment = Enum.TextXAlignment.Left
-label.BackgroundColor3 = Color3.fromRGB(24,33,44)
-label.TextColor3 = Color3.fromRGB(252,226,152)
-label.Parent = gui
-local panel = Instance.new("Frame")
-panel.Size = UDim2.new(0.9,0,0,220)
-panel.Position = UDim2.fromScale(0.05,0.04)
-panel.BackgroundColor3 = Color3.fromRGB(18,25,36)
-panel.Parent = gui
-label.Parent = panel
-label.Position = UDim2.fromOffset(12,58)
-label.Size = UDim2.new(1,-24,1,-70)
-label.BackgroundTransparency = 1
-local header = Instance.new("TextLabel")
-header.Size = UDim2.new(1,-140,0,38)
-header.Position = UDim2.fromOffset(12,8)
-header.Text = "HIVE START  •  LIVE"
-header.Font = Enum.Font.GothamBold
-header.TextSize = 18
-header.TextXAlignment = Enum.TextXAlignment.Left
-header.TextColor3 = Color3.fromRGB(115,220,185)
-header.BackgroundTransparency = 1
-header.Parent = panel
-local stop = Instance.new("TextButton")
-stop.Size = UDim2.fromOffset(112,34)
-stop.Position = UDim2.new(1,-124,0,10)
-stop.Text = "Stop"
-stop.Parent = panel
-local toggle = Instance.new("TextButton")
-toggle.Size = UDim2.fromOffset(84,32)
-toggle.Position = UDim2.fromScale(0.05,0.04)
-toggle.Text = "Hide"
-toggle.Parent = gui
-local tabBar = Instance.new("Frame")
-tabBar.Size = UDim2.new(1,-24,0,34)
-tabBar.Position = UDim2.fromOffset(12,48)
-tabBar.BackgroundTransparency = 1
-tabBar.Parent = panel
-local currentTab = "Overview"
-local function setTab(name)
-    currentTab = name
-    for _, button in ipairs(tabBar:GetChildren()) do
-        if button:IsA("TextButton") then button.BackgroundColor3 = button.Text == name and Color3.fromRGB(50,110,95) or Color3.fromRGB(38,48,62) end
+
+gui.Parent=playerGui
+local stopped,moving=false,nil
+local rgb = Color3.fromRGB
+local gold, ink, muted = rgb(255,199,83),rgb(242,245,250),rgb(166,181,201)
+local slate, dark = rgb(40,50,67),rgb(20,26,38)
+local function widget(parent,kind,x,y,w,h,bg,caption,size,color)
+    local v=Instance.new(kind)
+    v.Position=UDim2.fromOffset(x,y)
+    v.Size=UDim2.fromOffset(w,h)
+    v.BorderSizePixel=0
+    if bg then
+        v.BackgroundColor3=bg
+        Instance.new("UICorner",v).CornerRadius=UDim.new(0,8)
+    else v.BackgroundTransparency=1 end
+    if caption then
+        v.Font=kind=="TextButton" and Enum.Font.GothamMedium or Enum.Font.Gotham
+        v.TextSize=size or 13
+        v.TextColor3=color or ink
+        v.Text=caption
+        if kind=="TextLabel" then v.TextXAlignment=Enum.TextXAlignment.Left end
     end
+    v.Parent=parent
+    return v
 end
-for i,name in ipairs({"Overview","Quests","Map"}) do
-    local b=Instance.new("TextButton")
-    b.Size=UDim2.new(1/3,-4,1,0); b.Position=UDim2.new((i-1)/3,0,0,0)
-    b.Text=name; b.Parent=tabBar
-    b.Activated:Connect(function() setTab(name) end)
+local panel=widget(gui,"Frame",-354,16,338,328,dark)
+panel.Position=UDim2.new(1,-354,0,16)
+local scale=Instance.new("UIScale",panel)
+local function resize()
+    local k=math.min(1,gui.AbsoluteSize.X/366,gui.AbsoluteSize.Y/360)
+    scale.Scale=math.max(0.1,k)
+    panel.Position=UDim2.new(1,-346*scale.Scale,0,8)
 end
-setTab("Overview")
+resize()
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+local header=widget(panel,"TextLabel",16,10,180,28,nil,"Hive Start",18,gold)
+header.Font=Enum.Font.GothamBold
+local stop=widget(panel,"TextButton",263,9,61,29,rgb(77,42,51),"Stop",13,rgb(255,181,180))
+local toggle=widget(panel,"TextButton",206,9,50,29,slate,"Hide")
+local body=widget(panel,"Frame",0,44,338,284)
 toggle.Activated:Connect(function()
-    panel.Visible = not panel.Visible
-    toggle.Text = panel.Visible and "Hide" or "Show"
+    body.Visible=not body.Visible
+    panel.Size=UDim2.fromOffset(338,body.Visible and 328 or 46)
+    toggle.Text=body.Visible and "Hide" or "Show"
 end)
-local stopped, moving = false, nil
+local metrics={}
+for i,name in ipairs({"HONEY","POLLEN","BASIC EGGS"}) do
+    local x=15+(i-1)*106
+    widget(body,"TextLabel",x,3,102,16,nil,name,11,muted)
+    metrics[i]=widget(body,"TextLabel",x,19,104,23,nil,"—",14)
+    metrics[i].Font=Enum.Font.GothamBold
+    metrics[i].TextTruncate=Enum.TextTruncate.AtEnd
+end
+local track=widget(body,"Frame",15,46,308,5,slate)
+local fill=widget(track,"Frame",0,0,0,5,gold)
+local action=widget(body,"TextLabel",15,56,308,38,nil,"Reading profile",13,rgb(129,226,192))
+action.TextWrapped=true
+local scroll=widget(body,"ScrollingFrame",15,137,308,136)
+scroll.CanvasSize=UDim2.new()
+scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
+scroll.ScrollBarThickness=3
+local label=widget(scroll,"TextLabel",0,0,299,0,nil,"",13)
+label.AutomaticSize=Enum.AutomaticSize.Y
+label.TextWrapped=true
+label.LineHeight=1.22
+label.TextYAlignment=Enum.TextYAlignment.Top
+local currentTab,tabs="Overview",{}
+for i,name in ipairs({"Overview","Quests","Map","Log"}) do
+    local b=widget(body,"TextButton",15+(i-1)*78,98,74,29,slate,name,12)
+    tabs[name]=b
+    b.Activated:Connect(function()
+        tabs[currentTab].BackgroundColor3=slate
+        currentTab=name
+        b.BackgroundColor3=rgb(42,101,91)
+        scroll.CanvasPosition=Vector2.zero
+    end)
+end
+tabs.Overview.BackgroundColor3=rgb(42,101,91)
+local log={}
+local function note(msg)
+    if log[1]~=msg then table.insert(log,1,msg) end
+    if #log>18 then table.remove(log) end
+end
 stop.Activated:Connect(function()
     stopped = true
     if moving then
@@ -93,8 +112,8 @@ local function number(path, alias)
         local ok, result = pcall(function() return cache:Get(path) end)
         if ok and type(result) == "number" then return result end
     end
-    local name = alias or path[1]
-    for _, source in ipairs({player, player:FindFirstChild("leaderstats")}) do
+    local name = alias or path[#path]
+    for _, source in ipairs({player, player:FindFirstChild("CoreStats") or player, player:FindFirstChild("leaderstats")}) do
         local attr = source:GetAttribute(name)
         if type(attr) == "number" then return attr end
         local v = source:FindFirstChild(name)
@@ -117,57 +136,68 @@ local function findOwnedHive()
     end
 end
 
+
+local function read(key)
+    if not cache then return nil end
+    local ok,v=pcall(function() return cache:Get(key and {key} or {}) end)
+    if ok then return v end
+    return nil
+end
+local function eggs()
+    local n=number({"Eggs","Basic"},"BasicEggs")
+    if n~=nil then return n end
+    local bag=read("Eggs")
+    if type(bag)=="table" and read("Honey")~=nil then return bag.Basic or 0 end
+end
+local function fieldValue(obj,key)
+    local child=obj:FindFirstChild(key)
+    if child and child:IsA("ValueBase") then return child.Value end
+    return obj:GetAttribute(key)
+end
 local function scanHive()
-    local hive = findOwnedHive()
-    if not hive then return nil end
-    local cellsFolder = hive:FindFirstChild("Cells") or hive:FindFirstChild("Slots") or hive
-    local result = {name = hive.Name, total = 0, empty = 0, cells = {}, bees = {}}
-    for _, cell in ipairs(cellsFolder:GetChildren()) do
-        result.total = result.total + 1
-        local entry = {slot = cell.Name, bee = nil, gifted = false}
-        entry.gifted = cell:GetAttribute("Gifted") == true or cell:GetAttribute("IsGifted") == true
-        for _, object in ipairs(cell:GetDescendants()) do
-            if object:GetAttribute("Gifted") == true or object:GetAttribute("IsGifted") == true then
-                entry.gifted = true
-            end
-            if object:IsA("ValueBase") then
-                local value = tostring(object.Value)
-                if not entry.bee then
-                    for _, beeName in ipairs(BEE_NAMES) do
-                        if value:find(beeName, 1, true) then
-                            entry.bee = beeName
-                            break
-                        end
-                    end
-                end
-                if object.Name:lower():find("gifted", 1, true) then
-                    if object:IsA("BoolValue") and object.Value == true or value:lower() == "true" then
-                        entry.gifted = true
-                    end
-                end
-                if object:IsA("StringValue") and value:lower():find("gifted", 1, true) then
-                    entry.gifted = true
+    local hive=findOwnedHive()
+    if not hive then return end
+    local folder=hive:FindFirstChild("Cells") or hive:FindFirstChild("Slots") or hive
+    local result={name=hive.Name,total=0,empty=0,cells={},bees={},unknown=0}
+    for _,cell in ipairs(folder:GetChildren()) do
+        local x,y=cell.Name:match("^C(%d+),%s*(%d+)$")
+        if x then
+            local kind=fieldValue(cell,"CellType") or fieldValue(cell,"BeeType") or fieldValue(cell,"Type")
+            local entry={slot=cell.Name,x=tonumber(x),y=tonumber(y),gifted=fieldValue(cell,"Gifted")==true or fieldValue(cell,"IsGifted")==true}
+            local function inspect(value)
+                if type(value)~="string" then return end
+                if value:lower():find("gifted",1,true) then entry.gifted=true end
+                for _,bee in ipairs(BEE_NAMES) do
+                    if value:find(bee,1,true) then entry.bee=bee break end
                 end
             end
-        end
-        table.insert(result.cells, entry)
-        if entry.bee then
-            table.insert(result.bees, entry)
-        else
-            result.empty = result.empty + 1
+            inspect(kind)
+            for _,v in ipairs(cell:GetDescendants()) do
+                if v:IsA("StringValue") and not entry.bee then inspect(v.Value) end
+                if v:GetAttribute("Gifted")==true or v:GetAttribute("IsGifted")==true
+                    or (v:IsA("BoolValue") and v.Name:lower():find("gifted") and v.Value) then entry.gifted=true end
+            end
+            result.total=result.total+1
+            table.insert(result.cells,entry)
+            if entry.bee then table.insert(result.bees,entry)
+            elseif (kind=="Empty" or kind=="None" or kind=="" or (kind==nil and fieldValue(cell,"Empty")==true))
+                and not fieldValue(cell,"Locked") and not fieldValue(cell,"Occupied") then
+                result.empty=result.empty+1
+                if not result.free or entry.y<result.free.y or (entry.y==result.free.y and entry.x<result.free.x) then result.free=entry end
+            else result.unknown=result.unknown+1 end
         end
     end
     return result
 end
-
-local function detectedBeeCount()
-    local hive = scanHive()
-    return hive and #hive.bees or nil
+local function count(h)
+    local n=number({"BeeCount"}) or number({"TotalBees"})
+    if h and h.total>0 and (h.unknown==0 or #h.bees>0) then return math.max(n or 0,#h.bees) end
+    return n
 end
-
 local function inventoryText()
     local function item(key, alias)
-        local value = number({"Eggs", key}, alias)
+        local value = key=="Basic" and eggs() or number({"Eggs", key}, alias)
+        if key~="Basic" and value==nil and type(read("Eggs"))=="table" then value=0 end
         return value == nil and "?" or tostring(value)
     end
     return "Inventory: Basic " .. item("Basic", "BasicEggs")
@@ -187,6 +217,8 @@ local BACKPACK_SET = tierSet(BACKPACK_TIERS)
 
 local function equippedItem(set)
     local character = player.Character
+    local current=read(set==BACKPACK_SET and "EquippedBackpack" or "EquippedCollector")
+    if set[current] then return current end
     if character then
         for _, item in ipairs(character:GetChildren()) do
             if set[item.Name] then return item.Name end
@@ -223,7 +255,7 @@ local function hiveText(hive)
     for _, cell in ipairs(hive.cells) do
         if cell.bee and #occupied < 5 then
             table.insert(occupied, cell.slot .. ":" .. cell.bee .. (cell.gifted and "★" or ""))
-        elseif not cell.bee and #emptySlots < 3 then
+        elseif hive.free==cell and #emptySlots < 3 then
             table.insert(emptySlots, cell.slot)
         end
     end
@@ -232,114 +264,85 @@ local function hiveText(hive)
     return string.format("Hive: %d bees, %d/%d cells; %d empty%s | %s", #hive.bees, #hive.bees, hive.total, hive.empty, empty, cells)
 end
 
+
+local function capacity()
+    local n=number({"Capacity"}) or number({"PollenCapacity"}) or number({"MaxPollen"}) or number({"Totals","Capacity"})
+    if n and n>0 then return n end
+    local bag=equippedItem(BACKPACK_SET)
+    if bag=="Pouch" then return 200 elseif bag=="Jar" then return 750 end
+end
+
+local chain={"Sunflower Start","Dandelion Deed","Pollen Fetcher","Red Request","Into The Blue","Variety Fetcher"}
+local indexOf=tierSet(chain)
+local fields={{"Sunflower Field"},{"Dandelion Field"},{"Sunflower Field"},{"Mushroom Field"},{"Blue Flower Field"},{"Mushroom Field","Blue Flower Field","Clover Field"}}
 local questDefinitions
-
-local function questText()
-    if not cache then return "Quests: waiting for profile cache", false end
-    local ok, profile = pcall(function() return cache:Get() end)
-    if not ok or type(profile) ~= "table" then return "Quests: profile not ready", false end
-    if type(profile.Quests) ~= "table" or type(profile.Quests.Active) ~= "table" then
-        return "Quests: active list unavailable", false
+local function quests()
+    local profile=read()
+    if type(profile)~="table" or not profile.Quests then
+        local ok,v=pcall(function() return cache:Get() end)
+        profile=ok and v or nil
     end
-    if not questDefinitions then
-        local module = rs:FindFirstChild("Quests")
-        if module and module:IsA("ModuleScript") then
-            local loaded, result = pcall(require, module)
-            if loaded then questDefinitions = result end
+    local q=profile and profile.Quests or read("Quests")
+    if type(q)~="table" or type(q.Active)~="table" then return "Waiting for active quests" end
+    local cards,selected={},nil
+    for key,item in pairs(q.Active) do
+        local name=type(item)=="table" and item.Name or type(item)=="string" and item or key
+        local def,progress
+        pcall(function() def=questDefinitions:Get(name) end)
+        pcall(function() progress=questDefinitions:Progress(name,profile) end)
+        local display=def and def.DisplayName or name
+        if type(display)=="function" then
+            local ok,v=pcall(display,profile)
+            display=ok and v or name
         end
-    end
-    if not questDefinitions then return "Quests: ReplicatedStorage.Quests unavailable", false end
-
-    local cards, dandelionReady = {}, false
-    for _, activeQuest in ipairs(profile.Quests.Active) do
-        local name = activeQuest.Name
-        if type(name) == "string" then
-            local definition
-            pcall(function() definition = questDefinitions:Get(name) end)
-            local display = definition and (definition.DisplayName or name) or name
-            if type(display) == "function" then
-                local resolved, value = pcall(display, profile)
-                if resolved and type(value) == "string" then display = value else display = name end
-            end
-
-            local tasks = definition and definition.Tasks or {}
-            if type(tasks) == "function" then
-                local resolved, value = pcall(tasks, profile)
-                tasks = resolved and type(value) == "table" and value or {}
-            end
-            local progress
-            pcall(function() progress = questDefinitions:Progress(name, profile) end)
-            local complete = type(progress) == "table" and #tasks > 0
-            local parts = {tostring(display)}
-            for index, taskInfo in ipairs(tasks) do
-                local status = type(progress) == "table" and progress[index] or nil
-                local done = status and type(status[1]) == "number" and status[1] >= 1
-                if not done then complete = false end
-
-                local description = taskInfo.Description
-                if description == nil or taskInfo.OverrideDesc then
-                    pcall(function() description = questDefinitions.GetTaskDescription(profile, taskInfo) end)
-                end
-                if type(description) == "function" then
-                    local resolved, value = pcall(description, profile)
-                    description = resolved and value or nil
-                end
-                if type(description) == "string" then
-                    if status and status[2] ~= nil and status[3] ~= nil then
-                        description = description .. " " .. tostring(status[2]) .. "/" .. tostring(status[3])
+        local id=indexOf[name] or indexOf[display]
+        local tasks=def and def.Tasks
+        if type(tasks)=="function" then
+            local ok,v=pcall(tasks,profile)
+            tasks=ok and v or nil
+        end
+        if type(tasks)~="table" then tasks={} end
+        local card={tostring(display)}
+        local state={id=id,name=name,done=#tasks>0,known=#tasks>0}
+        for i,t in ipairs(tasks) do
+            local p=type(progress)=="table" and progress[i]
+            local ratio=type(p)=="table" and p[1] or p
+            local now,goal
+            if type(p)=="table" then now,goal=p[2],p[3] end
+            local done=type(ratio)=="number" and ratio>=1
+            if type(now)=="number" and type(goal)=="number" and goal>0 then done=now>=goal
+            elseif type(ratio)~="number" then state.known=false end
+            local desc=t.Description
+            if not desc or t.OverrideDesc then pcall(function() desc=questDefinitions.GetTaskDescription(profile,t) end) end
+            if type(desc)=="function" then local ok,v=pcall(desc,profile) desc=ok and v or nil end
+            local zone=t.Zone or t.Field
+            local detail=tostring(desc or zone or t.Type or "Objective")
+            table.insert(card,(done and "✓ " or "• ")..detail..(now and goal and ("  "..now.."/"..goal) or ""))
+            if not done then
+                state.done=false
+                if id and not state.field then
+                    for _,f in ipairs(fields[id]) do
+                        if zone==f or detail:lower():find((f:gsub(" Field$","")):lower(),1,true) then state.field=f break end
                     end
-                    if done then description = "✓ " .. description end
-                    table.insert(parts, description)
+                    state.field=state.field or fields[id][i]
                 end
             end
-
-            local npc = definition and definition.NPC
-            table.insert(parts, complete and (npc and ("Complete; return to " .. tostring(npc)) or "Complete") or "In progress")
-            table.insert(cards, table.concat(parts, " | "))
-            if name == "Dandelion Deed" and complete then dandelionReady = true end
         end
+        if #tasks==0 then table.insert(card,"Progress unavailable") end
+        if state.done then table.insert(card,"Ready to return") end
+        if id then selected=state table.insert(cards,1,table.concat(card,"\n"))
+        else table.insert(cards,table.concat(card,"\n")) end
     end
-    if #cards == 0 then return "Quests: no active quests", false end
-    return ("Quests: " .. table.concat(cards, " || ")):sub(1, 180), dandelionReady
-end
-
-local dandelionTurnInBusy, dandelionTurnInSent = false, false
-local questActionStatus = ""
-local function tryTurnInDandelionDeed(ready)
-    if not ready or dandelionTurnInBusy or dandelionTurnInSent or stopped then return end
-    dandelionTurnInBusy=true
-    questActionStatus="Turning in Dandelion Deed..."
-    task.spawn(function()
-        local events=rs:FindFirstChild("Events")
-        local update=events and events:FindFirstChild("UpdatePlayerNPCState")
-        local complete=events and events:FindFirstChild("CompleteQuest")
-        local ok,err=pcall(function()
-            assert(update and update:IsA("RemoteEvent"),"Missing UpdatePlayerNPCState")
-            assert(complete and complete:IsA("RemoteEvent"),"Missing CompleteQuest")
-            update:FireServer("Black Bear",2,"Finish")
-            task.wait(0.25)
-            complete:FireServer("Dandelion Deed")
-            task.wait(0.25)
-            update:FireServer("Black Bear",3,"Start")
-        end)
-        dandelionTurnInSent=true
-        dandelionTurnInBusy=false
-        if not ok then
-            questActionStatus="Quest turn-in failed: "..tostring(err)
-            return
+    if not selected and type(q.Completed)=="table" then
+        local nextId=1
+        for k,v in pairs(q.Completed) do
+            local n=type(v)=="table" and v.Name or type(v)=="string" and v or k
+            if indexOf[n] and v~=false and v~=0 then nextId=math.max(nextId,indexOf[n]+1) end
         end
-        for _=1,12 do
-            task.wait(0.5)
-            local display=questText()
-            if display:find("Pollen Fetcher",1,true) then
-                questActionStatus="Turn-in confirmed; Pollen Fetcher is active"
-                return
-            end
-        end
-        questActionStatus="Turn-in sent; next quest not confirmed in GUI"
-    end)
+        if nextId<=#chain then selected={id=nextId,name=chain[nextId],start=true} end
+    end
+    return #cards>0 and table.concat(cards,"\n\n") or "No active quests",selected
 end
-
 local MAP_TARGETS = {{"Bear", "Black Bear"}, {"EggShop", "Basic Egg Shop"}, {"NoobShop", "Noob Shop"}, {"Sun", "Sunflower Field"}, {"Dan", "Dandelion Field"}, {"Mush", "Mushroom Field"}, {"Blue", "Blue Flower Field"}, {"Clover", "Clover Field"}}
 local mapTextCache = "Map XZ: scanning"
 local nextMapScan = 0
@@ -373,35 +376,37 @@ local function mapText()
     for _, entry in ipairs(MAP_TARGETS) do
         if found[entry[1]] then table.insert(rows, found[entry[1]]) end
     end
-    mapTextCache = #rows > 0 and "Map XZ: " .. table.concat(rows, "; ") or "Map XZ: targets not found"
+    mapTextCache = #rows > 0 and "Map XZ: " .. table.concat(rows, "\n") or "Map XZ: targets not found"
     nextMapScan = os.clock() + 10
     return mapTextCache
 end
 
-local function show(status)
-    if stopped then return end
-    local honey = number({"Honey"})
-    local pollen = number({"Pollen"})
-    local capacity = number({"Capacity"})
-    if capacity == nil and player.Character then
-        for _, item in ipairs(player.Character:GetChildren()) do
-            if item.Name == "Pouch" then capacity = 200 end
-            if item.Name == "Jar" then capacity = 750 end
-        end
-    end
-    local hive = scanHive()
-    local bees = number({"BeeCount"})
-    if bees == nil then bees = hive and #hive.bees or nil end
-    local eggs = number({"Eggs", "Basic"}, "BasicEggs")
-    local questDisplay, dandelionReady = questText()
-    tryTurnInDandelionDeed(dandelionReady)
-    local overview=string.format("Honey %s  •  Pollen %s/%s  •  Bees %s  •  Eggs %s\n%s\n%s\n%s",honey or "?",pollen or "?",capacity or "?",bees or "?",eggs or "?",inventoryText(),equipmentText(),hiveText(hive))
-    if currentTab=="Quests" then label.Text=questDisplay
-    elseif currentTab=="Map" then label.Text=mapText().."\n"..(questActionStatus~="" and questActionStatus or status)
-    else label.Text=overview.."\n"..(questActionStatus~="" and questActionStatus or status) end
-    return honey ~= nil or pollen ~= nil or bees ~= nil or eggs ~= nil or hive ~= nil
-end
 
+local questActionStatus="Reading profile"
+local finished=false
+local function show(msg)
+    if stopped then return end
+    if msg then questActionStatus=msg end
+    local honey,pollen,cap=number({"Honey"}),number({"Pollen"}),capacity()
+    local h=scanHive()
+    local n=count(h)
+    local basic=eggs()
+    if n and n>=5 then finished=true end
+    header.Text="Hive Start   "..(n or "—").." / 5"
+    metrics[1].Text=tostring(honey or "—")
+    metrics[2].Text=(pollen or "—").." / "..(cap or "—")
+    metrics[3].Text=tostring(basic or "—")
+    fill.Size=UDim2.fromScale(math.clamp((n or 0)/5,0,1),1)
+    action.Text=finished and "Five bees reached • automation stopped" or questActionStatus
+    if currentTab=="Quests" then label.Text=quests()
+    elseif currentTab=="Map" then label.Text=mapText()
+    elseif currentTab=="Log" then label.Text=#log>0 and table.concat(log,"\n\n") or "No events yet"
+    else
+        label.Text=equipmentText().."\n"..inventoryText().."\n"..hiveText(h)
+            ..(h and h.unknown>0 and ("\nUnverified cells: "..h.unknown) or "")
+    end
+    return honey~=nil or pollen~=nil or h~=nil
+end
 local function owner(hive)
     local v = hive:FindFirstChild("Owner")
     if not v or not v:IsA("ObjectValue") then return "unknown" end
@@ -438,7 +443,10 @@ local function walkTo(root, humanoid, goal, valid, near)
                 if point.Action == Enum.PathWaypointAction.Jump then humanoid.Jump = true end
                 moving = humanoid
                 humanoid:MoveTo(point.Position)
-                local reached = humanoid.MoveToFinished:Wait()
+                local deadline=os.clock()+3
+                repeat task.wait(0.1) until not valid() or near() or (root.Position-point.Position).Magnitude<4 or os.clock()>=deadline
+                local reached=valid() and (near() or (root.Position-point.Position).Magnitude<4)
+                if not reached and root.Parent then humanoid:MoveTo(root.Position) end
                 moving = nil
                 if not reached then break end
             end
@@ -450,9 +458,7 @@ local function walkTo(root, humanoid, goal, valid, near)
     return false, "path failed after 3 attempts"
 end
 
-local function run()
-    show("Reading progress before moving...")
-    task.spawn(function()
+task.spawn(function()
         local module = rs:WaitForChild("ClientStatCache", 10)
         if module and module:IsA("ModuleScript") then
             local ok, result = pcall(function()
@@ -460,9 +466,19 @@ local function run()
                 if loaded.WaitUntilLoad then loaded.WaitUntilLoad() end
                 return loaded
             end)
-            if ok then cache = result end
+            if ok then cache = result else note(tostring(result)) end
+        else note("Missing ClientStatCache")
         end
     end)
+
+task.spawn(function()
+    local m=rs:WaitForChild("Quests",15)
+    if m then
+        local ok,v=pcall(require,m)
+        if ok then questDefinitions=v else note(tostring(v)) end
+    end
+end)
+local function run()
     local deadline = os.clock()+12
     local ready
     repeat
@@ -488,7 +504,7 @@ local function run()
     if not claim or not claim:IsA("RemoteEvent") then return show("Missing Events.ClaimHive RemoteEvent") end
 
     local function active()
-        return not stopped and player.Character == char and human.Health > 0
+        return not stopped and not finished and player.Character == char and human.Health > 0
     end
     local tried = {}
     for attempt = 1, 6 do
@@ -548,100 +564,6 @@ local function run()
     end
     show("No remaining reachable free hive.")
 end
-local runActive = false
-local function runSafely()
-    if runActive or stopped then return end
-    runActive = true
-    local ok, err = pcall(run)
-    runActive = false
-    if not ok and not stopped then
-        label.Text = "Stopped: " .. tostring(err)
-    end
-end
-
-player.CharacterAdded:Connect(function()
-    task.spawn(function()
-        while runActive and not stopped do task.wait(0.25) end
-        if not stopped then
-            task.wait(0.5)
-            show("Restarting after respawn")
-            runSafely()
-        end
-    end)
-end)
-
-runSafely()
-task.spawn(function()
-    while not stopped and gui.Parent do
-        task.wait(1)
-        show("Live player state")
-    end
-end)
-
-
--- Complete active pollen objectives by walking to their field, using the equipped collector,
--- and returning to the owned hive when the backpack fills.
-local pollenAutomationBusy = false
-local function pollenObjective()
-    if not cache or not questDefinitions then return nil end
-    local ok, profile = pcall(function() return cache:Get() end)
-    if not ok or type(profile) ~= "table" or type(profile.Quests) ~= "table" then return nil end
-    for _, activeQuest in ipairs(profile.Quests.Active or {}) do
-        local name = activeQuest.Name
-        local definition
-        pcall(function() definition = questDefinitions:Get(name) end)
-        local tasks = definition and definition.Tasks or {}
-        if type(tasks) == "function" then
-            local loaded, value = pcall(tasks, profile)
-            tasks = loaded and type(value) == "table" and value or {}
-        end
-        local progress
-        pcall(function() progress = questDefinitions:Progress(name, profile) end)
-        for index, taskInfo in ipairs(tasks) do
-            local status = type(progress) == "table" and progress[index] or nil
-            local done = status and type(status[1]) == "number" and status[1] >= 1
-            local description = taskInfo.Description
-            if description == nil or taskInfo.OverrideDesc then
-                pcall(function() description = questDefinitions.GetTaskDescription(profile, taskInfo) end)
-            end
-            if type(description) == "function" then
-                local loaded, value = pcall(description, profile)
-                description = loaded and value or nil
-            end
-            if not done and type(description) == "string" and description:lower():find("pollen", 1, true) then
-                return {quest=name, description=description, current=status and status[2] or 0, target=status and status[3]}
-            end
-        end
-    end
-end
-
-local function pollenField(description, root)
-    local names = {"Sunflower Field", "Dandelion Field", "Mushroom Field", "Blue Flower Field", "Clover Field", "Strawberry Field", "Spider Field", "Bamboo Field", "Pineapple Patch"}
-    local lower = description:lower()
-    local candidates = {}
-    for _, name in ipairs(names) do
-        local short = name:gsub(" Field$", ""):gsub(" Patch$", ""):lower()
-        if lower:find(short, 1, true) then return name end
-    end
-    if lower:find("red pollen", 1, true) then candidates={"Mushroom Field","Strawberry Field"}
-    elseif lower:find("blue pollen", 1, true) then candidates={"Blue Flower Field","Bamboo Field"}
-    else candidates={"Dandelion Field","Sunflower Field","Clover Field","Mushroom Field","Blue Flower Field"} end
-    local chosen, nearest
-    for _, name in ipairs(candidates) do
-        for _, object in ipairs(workspace:GetDescendants()) do
-            if object.Name:lower() == name:lower() then
-                local pos = targetPosition(object)
-                if pos then
-                    local distance = (root.Position-pos).Magnitude
-                    if not nearest or distance < nearest then chosen,nearest=name,distance end
-                end
-                break
-            end
-        end
-    end
-    return chosen
-end
-
 local function fieldWalk(root, human, goal, valid, name, tickCollector)
     local function distance(p)
         local d = root.Position - p
@@ -657,7 +579,7 @@ local function fieldWalk(root, human, goal, valid, name, tickCollector)
             if left < 1.6 then return true end
             if left < best - 0.4 then best, last = left, os.clock() end
             if os.clock()-last > 1.6 then return false end
-            questActionStatus = string.format('%s %s | %.1f studs | XYZ %.0f %.0f %.0f -> %.0f %.0f %.0f', mode,name,distance(goal),root.Position.X,root.Position.Y,root.Position.Z,goal.X,goal.Y,goal.Z)
+            questActionStatus=string.format("%s  •  %.0f studs",name,distance(goal))
             moving = human
             human:MoveTo(point)
             if tickCollector then tickCollector() end
@@ -703,127 +625,301 @@ local function pollenFieldPosition(name)
     end
 end
 
-task.spawn(function()
-    while not stopped and gui.Parent do
-        if not pollenAutomationBusy then
-            pollenAutomationBusy = true
-            task.spawn(function()
-                local ok, err = pcall(function()
-                    while not stopped and gui.Parent do
-                        local objective = pollenObjective()
-                        if not objective then
-                            questActionStatus = "Waiting for an active pollen objective"
-                            task.wait(2)
-                            continue
-                        end
-                        local character = player.Character
-                        local root = character and character:FindFirstChild("HumanoidRootPart")
-                        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-                        if runActive or not root or not humanoid then task.wait(1); continue end
-                        local capacity = number({"Capacity"}) or 200
-                        local pollen = number({"Pollen"}) or 0
-                        local function valid()
-                            return not stopped and gui.Parent and player.Character == character and humanoid.Health > 0
-                        end
-                        if pollen >= capacity - 10 then
-                            local hive = findOwnedHive()
-                            local id = hive and hiveId(hive)
-                            if id then
-                                local goal = destination(hive,id)
-                                local function nearHive()
-                                    local delta=root.Position-goal
-                                    return math.abs(delta.Y)<=8 and Vector2.new(delta.X,delta.Z).Magnitude<=7
-                                end
-                                questActionStatus="Returning to hive to convert pollen"
-                                if not nearHive() then walkTo(root,humanoid,goal,valid,nearHive) end
-                                local events=rs:FindFirstChild("Events")
-                                local command=events and events:FindFirstChild("PlayerHiveCommand")
-                                if command and command:IsA("RemoteEvent") then
-                                    command:FireServer("ToggleHoneyMaking")
-                                    questActionStatus="Converting at hive"
-                                    while valid() do
-                                        task.wait(0.5)
-                                        if (number({"Pollen"}) or 0)<=0 then
-                                            task.wait(4)
-                                            break
-                                        end
-                                    end
-                                    if valid() and (number({"Pollen"}) or 0)>0 then
-                                        questActionStatus="Conversion timed out; pollen remains"
-                                    end
-                                else
-                                    questActionStatus="Missing Events.PlayerHiveCommand"
-                                end
-                            else
-                                questActionStatus="Pollen full; owned hive not found"
-                                task.wait(2)
-                            end
-                        else
-                            local fieldName=pollenField(objective.description,root)
-                            local fieldPosition=fieldName and pollenFieldPosition(fieldName)
-                            if not fieldPosition then
-                                questActionStatus="Cannot locate pollen field"
-                                task.wait(2)
-                            else
-                                local params = RaycastParams.new()
-                                params.FilterDescendantsInstances = {character}
-                                params.RespectCanCollide = true
-                                local floorHit = workspace:Raycast(fieldPosition + Vector3.new(0,12,0), Vector3.new(0,-60,0), params)
-                                local goal = floorHit and floorHit.Position + Vector3.new(0,3,0) or fieldPosition
-                                local function active()
-                                    if not valid() or runActive or (number({'Pollen'}) or 0) >= capacity-10 then return false end
-                                    local current = pollenObjective()
-                                    return current and current.quest == objective.quest and current.description == objective.description
-                                end
-                                if fieldWalk(root,humanoid,goal,active,fieldName) then
-                                    local offsets={Vector3.new(8,0,0),Vector3.new(0,0,8),Vector3.new(-8,0,0),Vector3.new(0,0,-8)}
-                                    local step, nextClick = 1, 0
-                                    local function collect()
-                                        if os.clock()<nextClick or (root.Position-goal).Magnitude>13 then return end
-                                        nextClick=os.clock()+0.6
-                                        for _, tool in ipairs(character:GetChildren()) do
-                                            if tool:IsA('Tool') and COLLECTOR_SET[tool.Name] then
-                                                local events=rs:FindFirstChild("Events")
-                                                local collect=events and events:FindFirstChild("ToolCollect")
-                                                if collect and collect:IsA("RemoteEvent") then collect:FireServer() end
-                                                return
-                                            end
-                                        end
-                                        questActionStatus='Patrolling '..fieldName..' | collector Tool missing'
-                                    end
-                                    while active() and (root.Position-goal).Magnitude<=13 do
-                                        collect()
-                                        if not fieldWalk(root,humanoid,goal+offsets[step],active,fieldName,collect) then break end
-                                        step=step%#offsets+1
-                                        task.wait(0.25)
-                                    end
-                                end
-                            end
-                        end
-                        task.wait(0.4)
-                    end
-                end)
-                pollenAutomationBusy=false
-                if not ok and not stopped then questActionStatus="Pollen action error: "..tostring(err) end
-            end)
-        end
-        task.wait(1)
+-- One controller owns movement and all game actions. Never infer a reward from a request.
+local function remote(name,...)
+    if stopped or finished then return false end
+    local events=rs:FindFirstChild("Events")
+    local r=events and events:FindFirstChild(name)
+    if not r then note("Missing Events."..name) return false end
+    if r:IsA("RemoteEvent") then r:FireServer(...) return true end
+    if not r:IsA("RemoteFunction") then note("Unsupported "..name) return false end
+    local args=table.pack(...)
+    local done,ok,result=false,false,nil
+    task.spawn(function()
+        ok,result=pcall(function() return r:InvokeServer(table.unpack(args,1,args.n)) end)
+        done=true
+    end)
+    local untilTime=os.clock()+8
+    repeat task.wait(0.1) until done or stopped or os.clock()>untilTime
+    if not done or not ok or result==false then
+        note(name.." • "..(done and tostring(result) or "response timed out"))
+        return false
     end
-end)
+    return true
+end
+local function waitFor(valid,seconds,test)
+    local limit=os.clock()+seconds
+    while valid() and os.clock()<limit do
+        if test() then return true end
+        task.wait(0.25)
+    end
+    return false
+end
+local function visit(root,human,valid,name,pos)
+    if not pos then
+        local obj=workspace:FindFirstChild(name,true)
+        if obj then
+            local pad=obj:FindFirstChild("Platform",true) or obj:FindFirstChild("Pad",true) or obj
+            pos=targetPosition(pad)
+        end
+    end
+    if not pos then note("Cannot locate "..name) return false end
+    questActionStatus="Walking to "..name
+    local function near()
+        local d=root.Position-pos
+        return math.abs(d.Y)<8 and Vector2.new(d.X,d.Z).Magnitude<5
+    end
+    local reached=walkTo(root,human,pos,valid,near)
+    if not reached then note("Could not reach "..name) end
+    return reached and valid() and near()
+end
 
+local function convert(valid)
+    questActionStatus="Converting pollen"
+    local last=number({"Pollen"})
+    if not last or last==0 then return end
+    local function changed()
+        local n=number({"Pollen"})
+        return n and n<last
+    end
+    -- Allow an existing conversion to continue across a restart.
+    if not waitFor(valid,3,changed) and valid() and not read("MakingHoney") then
+        if not remote("PlayerHiveCommand","ToggleHoneyMaking") then return end
+    end
+    while valid() and last>0 do
+        if not waitFor(valid,12,changed) then
+            if valid() then note("Conversion stalled • checking hive again") end
+            return
+        end
+        last=number({"Pollen"}) or last
+    end
+    if last==0 then note("Backpack emptied") task.wait(2) end
+end
 
--- Release the collector between Activate calls so each cycle is a fresh click.
-task.spawn(function()
-    while not stopped and gui.Parent do
-        local character = player.Character
-        if character then
-            for _, tool in ipairs(character:GetChildren()) do
-                if tool:IsA("Tool") and COLLECTOR_SET[tool.Name] then
-                    pcall(function() tool:Deactivate() end)
+local function gather(root,human,valid,name,cap,objective)
+    local center=pollenFieldPosition(name)
+    if not center then note("Missing "..name) task.wait(2) return end
+    local zones=workspace:FindFirstChild("FlowerZones")
+    local zone=zones and zones:FindFirstChild(name)
+    if zone and not zone:IsA("BasePart") then zone=nil end
+    local params=RaycastParams.new()
+    params.FilterDescendantsInstances={player.Character}
+    params.RespectCanCollide=true
+    local function ground(p)
+        local hit=workspace:Raycast(p+Vector3.new(0,12,0),Vector3.new(0,-60,0),params)
+        return hit and hit.Position+Vector3.new(0,3,0) or p
+    end
+    local goal=ground(center)
+    local function inside(p)
+        if not zone then return (p-goal).Magnitude<=13 end
+        local d=zone.CFrame:PointToObjectSpace(p)
+        return math.abs(d.X)<zone.Size.X/2 and math.abs(d.Z)<zone.Size.Z/2 and math.abs(d.Y)<12
+    end
+    local checkAt,ended=0,false
+    local function active()
+        local p=number({"Pollen"})
+        if not valid() or not p or p>=cap or (eggs() or 0)>0 then return false end
+        if objective and os.clock()>checkAt then
+            checkAt=os.clock()+0.8
+            local _,q=quests()
+            ended=not q or q.name~=objective.name or q.done or q.field~=objective.field
+        end
+        return not ended
+    end
+    if not inside(root.Position) and not fieldWalk(root,human,goal,active,name) then return end
+    local nextClick=0
+    local function collect()
+        if not inside(root.Position) or os.clock()<nextClick or not active() then return end
+        nextClick=os.clock()+0.65
+        local events=rs:FindFirstChild("Events")
+        if events and events:FindFirstChild("ToolCollect") then remote("ToolCollect") return end
+        local tool=player.Character:FindFirstChildOfClass("Tool")
+        if tool and COLLECTOR_SET[tool.Name] then tool:Activate() task.wait(0.08) tool:Deactivate()
+        else note("No equipped collector or ToolCollect") end
+    end
+    local start=number({"Pollen"})
+    local limit=os.clock()+18
+    local visited={}
+    while active() and os.clock()<limit do
+        collect()
+        local target,best=nil,-math.huge
+        local tokens=workspace:FindFirstChild("Collectibles")
+        if tokens then
+            for _,v in ipairs(tokens:GetChildren()) do
+                if v:IsA("BasePart") and v.Transparency<0.9 and not visited[v] and inside(v.Position) then
+                    local d=(v.Position-root.Position).Magnitude
+                    local kind=v:GetAttribute("TokenType") or v.Name
+                    local score=(tostring(kind):lower():find("ticket") and 30 or 0)-d
+                    if d<18 and score>best then target,best=v,score end
                 end
             end
         end
-        task.wait(0.15)
+        local pos
+        if target then
+            visited[target]=true
+            pos=target.Position
+            note("Token • "..tostring(target:GetAttribute("TokenType") or target.Name))
+        else
+            local flowers=workspace:FindFirstChild("Flowers")
+            for i=1,6 do
+                local p=goal+Vector3.new(math.random(-9,9),0,math.random(-9,9))
+                if inside(p) then
+                    local hit=workspace:Raycast(p+Vector3.new(0,4,0),Vector3.new(0,-12,0),params)
+                    if not hit or not flowers or not hit.Instance:IsDescendantOf(flowers)
+                        or (hit.Instance.Transparency<0.9 and fieldValue(hit.Instance,"Depleted")~=true) then pos=p break end
+                end
+            end
+        end
+        fieldWalk(root,human,ground(pos or goal),active,name,collect)
+        task.wait(0.2)
+    end
+    if active() and number({"Pollen"})==start then note("No pollen gained • check collector and field") end
+end
+
+local triedCodes,attempts={},{}
+local prices={1000,2500,4250,6708,10313}
+local function step()
+    local char=player.Character
+    local root=char and char:FindFirstChild("HumanoidRootPart")
+    local human=char and char:FindFirstChildOfClass("Humanoid")
+    if not root or not human or human.Health<=0 then questActionStatus="Waiting for character" return end
+    local hive=findOwnedHive()
+    if not hive then run() return end
+    local function valid()
+        return not stopped and not finished and gui.Parent and player.Character==char and root.Parent
+            and human.Health>0 and findOwnedHive()==hive
+    end
+    local h=scanHive()
+    local n=count(h)
+    local basic,honey,pollen,cap=eggs(),number({"Honey"}),number({"Pollen"}),capacity()
+    if n and n>=5 then finished=true return end
+    if n==nil or basic==nil or honey==nil or pollen==nil then
+        questActionStatus="Waiting for "..(not n and "hive cells" or not basic and "inventory" or "player stats")
+        return
+    end
+    local function home()
+        local id=hiveId(hive)
+        return id and visit(root,human,valid,"hive",destination(hive,id))
+    end
+    if basic>0 then
+        if not h.free or #h.bees~=n then questActionStatus="Waiting for confirmed empty cell • check hive" return end
+        local cell=h.free
+        local key="Hatch "..cell.slot.." / "..basic
+        if attempts[key] then questActionStatus="Hatch unconfirmed • see Log" return end
+        if not home() then return end
+        local fresh=scanHive()
+        if not fresh or not fresh.free or fresh.free.slot~=cell.slot or count(fresh)~=n or eggs()~=basic then return end
+        attempts[key]=true
+        questActionStatus="Hatching Basic Egg • "..cell.slot
+        remote("ConstructHiveCellFromEgg",cell.x,cell.y,"Basic",1,false)
+        local ok=waitFor(valid,8,function()
+            local state=scanHive()
+            return state and #state.bees>n and (eggs() or basic)<basic
+        end)
+        note(ok and ("Hatched at "..cell.slot) or (key.." not confirmed"))
+        return
+    end
+    for _,code in ipairs({"Wax","Nectar"}) do
+        if not triedCodes[code] then
+            triedCodes[code]=true
+            local used=read("PromoCodes") or read("RedeemedCodes")
+            if type(used)~="table" or not used[code] then
+                questActionStatus="Checking "..code
+                local sent=remote("PromoCode",code)
+                local ok=sent and waitFor(valid,4,function() return (number({"Honey"}) or honey)>honey end)
+                note(code..(ok and " • honey increased" or " • no reward confirmed"))
+                return
+            end
+        end
+    end
+    local bought=number({"BasicEggsPurchased"}) or number({"BasicEggsBought"}) or number({"Totals","BasicEggsPurchased"})
+    local livePrice=number({"BasicEggPrice"})
+    local price=livePrice or prices[(bought or math.max(0,n-1))+1]
+    local bag=equippedItem(BACKPACK_SET)
+    local jar=bag=="Pouch" and n>0 and honey>=650 and (not price or honey<price or honey>=price+650)
+    local item=jar and "Jar" or "Basic"
+    local cost=jar and 650 or price
+    local key=jar and "Jar" or ("Basic egg at "..n.." bees")
+    if not jar and type(attempts[key])=="table" and honey>=attempts[key].retryAt then
+        attempts[key]=nil
+    end
+    if cost and honey>=cost and not attempts[key] then
+        local shop=jar and "Noob Shop" or "Basic Egg Shop"
+        if visit(root,human,valid,shop) then
+            if eggs()~=0 or (number({"Honey"}) or 0)<cost or count(scanHive())~=n then return end
+            local owned=jar and ownedItem("Backpacks",BACKPACK_SET)=="Jar"
+            attempts[key]=true
+            questActionStatus=(owned and "Equipping " or "Buying ")..key
+            local sent=remote("ItemPackageEvent",owned and "Equip" or "Purchase",{
+                Type=jar and "Backpack" or "Egg",Name=item,Amount=1,Shop=shop})
+            local ok=waitFor(valid,7,function()
+                return (jar and equippedItem(BACKPACK_SET)=="Jar") or (not jar and (eggs() or 0)>0)
+            end)
+            if jar and not ok and valid() and not owned and ownedItem("Backpacks",BACKPACK_SET)=="Jar" then
+                remote("ItemPackageEvent","Equip",{Type="Backpack",Name="Jar",Shop=shop})
+                ok=waitFor(valid,4,function() return equippedItem(BACKPACK_SET)=="Jar" end)
+            end
+            if sent and not ok and not jar and not bought and not livePrice and number({"Honey"})==honey
+                and eggs()==0 and prices[n+1] and honey<prices[n+1] then
+                attempts[key]={retryAt=prices[n+1]}
+                note("No spend detected • recheck at "..prices[n+1].." honey")
+                return
+            end
+            note(key..(ok and " confirmed" or " unconfirmed • automatic repeat blocked"))
+            return
+        end
+        attempts[key]=os.clock()+30
+    end
+    if type(attempts[key])=="number" and os.clock()>attempts[key] then attempts[key]=nil end
+    if pollen>0 and cap and pollen>=cap then
+        if home() and valid() then convert(valid) end
+        return
+    end
+    local _,q=quests()
+    if q and (q.start or (q.known and q.done)) then
+        local mode=q.start and "Start" or "Finish"
+        local k=mode.." "..q.name
+        if not attempts[k] or os.clock()>attempts[k] then
+            attempts[k]=os.clock()+45
+            if visit(root,human,valid,"Black Bear") then
+                local _,live=quests()
+                if not live or (not q.start and not live.known) or live.name~=q.name or live.start~=q.start or live.done~=q.done then return end
+                questActionStatus=k
+                if remote("UpdatePlayerNPCState","Black Bear",q.id,mode) and valid() then
+                    task.wait(0.25)
+                    if valid() and not q.start then
+                        local _,current=quests()
+                        if current and current.name==q.name and current.done then remote("CompleteQuest",q.name) end
+                    end
+                    local ok=waitFor(valid,5,function()
+                        local _,after=quests()
+                        return after and ((q.start and not after.start and after.id==q.id) or (not q.start and after.id>q.id))
+                    end)
+                    note(k..(ok and " confirmed" or " • check Quests"))
+                end
+                return
+            end
+        end
+    end
+    if not cap then questActionStatus="Capacity unavailable • check backpack" return end
+    local objective=q and q.known and not q.done and q.field and q or nil
+    gather(root,human,valid,objective and objective.field or "Sunflower Field",cap,objective)
+end
+
+task.spawn(function()
+    while not stopped and gui.Parent do
+        local ok,err=pcall(show)
+        if not ok then action.Text=tostring(err) note(tostring(err)) end
+        task.wait(0.5)
     end
 end)
+while not stopped and not finished and gui.Parent do
+    local ok,err=pcall(step)
+    if not ok then
+        questActionStatus="Action failed • see Log"
+        note(tostring(err))
+    end
+    task.wait(ok and 0.7 or 3)
+end
+if moving and moving.Parent then moving:Move(Vector3.zero) end
 
