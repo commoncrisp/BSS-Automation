@@ -185,78 +185,75 @@ local function hiveText(hive)
     return string.format("Hive: %d bees, %d/%d cells; %d empty%s | %s", #hive.bees, #hive.bees, hive.total, hive.empty, empty, cells)
 end
 
-local STARTER_QUESTS = {
-    "Treat Tutorial", "Bonding With Bees", "Search For A Sunflower Seed",
-    "Sunflower Start", "Dandelion Deed", "Pollen Fetcher", "Red Request",
-    "Into The Blue", "Variety Fetcher"
-}
+local questDefinitions
 
 local function questText()
-    local rows = {}
-    for _, object in ipairs(playerGui:GetDescendants()) do
-        local isText = object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox")
-        if isText and object.Visible and object.AbsoluteSize.Y > 0 then
-            local visible = true
-            local ancestor = object.Parent
-            while ancestor and ancestor ~= playerGui do
-                if ancestor:IsA("GuiObject") and not ancestor.Visible then visible = false; break end
-                ancestor = ancestor.Parent
-            end
-            local value = object.Text:gsub("<[^>]->", ""):gsub("%s+", " ")
-                :gsub("^%s+", ""):gsub("%s+$", "")
-            if visible and value ~= "" then
-                table.insert(rows, {text=value, y=object.AbsolutePosition.Y})
-            end
+    if not cache then return "Quests: waiting for profile cache", false end
+    local ok, profile = pcall(function() return cache:Get() end)
+    if not ok or type(profile) ~= "table" then return "Quests: profile not ready", false end
+    if type(profile.Quests) ~= "table" or type(profile.Quests.Active) ~= "table" then
+        return "Quests: active list unavailable", false
+    end
+    if not questDefinitions then
+        local module = rs:FindFirstChild("Quests")
+        if module and module:IsA("ModuleScript") then
+            local loaded, result = pcall(require, module)
+            if loaded then questDefinitions = result end
         end
     end
-    table.sort(rows, function(a,b) return a.y < b.y end)
-    local titles, found = {}, {}
-    for i,row in ipairs(rows) do
-        local lower = row.text:lower()
-        for _,title in ipairs(STARTER_QUESTS) do
-            if lower:find(title:lower(),1,true) and not found[title] then
-                found[title]=true
-                table.insert(titles,{name=title,index=i})
-                break
-            end
-        end
-    end
-    table.sort(titles,function(a,b) return a.index < b.index end)
-    if #titles==0 then
-        local clues={}
-        for _,row in ipairs(rows) do
-            local lower=row.text:lower()
-            if lower:find("quest",1,true) or lower:find("deed",1,true)
-                or lower:find("tutorial",1,true) or lower:find("pollen",1,true)
-                or lower:find("treat",1,true) then
-                table.insert(clues,row.text:sub(1,38))
-                if #clues>=3 then break end
-            end
-        end
-        return ("Quest UI: no starter title ("..#rows.." text items) "..table.concat(clues," | ")):sub(1,180),false
-    end
+    if not questDefinitions then return "Quests: ReplicatedStorage.Quests unavailable", false end
+
     local cards, dandelionReady = {}, false
-    for n,title in ipairs(titles) do
-        local parts={title.name}
-        local last=titles[n+1] and titles[n+1].index or (#rows+1)
-        for i=title.index+1,last-1 do
-            local value=rows[i].text
-            local lower=value:lower()
-            if lower:find("collect",1,true) or lower:find("feed",1,true)
-                or lower:find("raise",1,true) or lower:find("complete",1,true)
-                or lower:find("reward",1,true) or lower:find("talk to",1,true) then
-                table.insert(parts,value)
+    for _, activeQuest in ipairs(profile.Quests.Active) do
+        local name = activeQuest.Name
+        if type(name) == "string" then
+            local definition
+            pcall(function() definition = questDefinitions:Get(name) end)
+            local display = definition and (definition.DisplayName or name) or name
+            if type(display) == "function" then
+                local resolved, value = pcall(display, profile)
+                if resolved and type(value) == "string" then display = value else display = name end
             end
-        end
-        local card=table.concat(parts," | ")
-        table.insert(cards,card)
-        if title.name=="Dandelion Deed" then
-            local lower=card:lower()
-            dandelionReady=lower:find("complete",1,true)~=nil
-                and lower:find("talk to black bear",1,true)~=nil
+
+            local tasks = definition and definition.Tasks or {}
+            if type(tasks) == "function" then
+                local resolved, value = pcall(tasks, profile)
+                tasks = resolved and type(value) == "table" and value or {}
+            end
+            local progress
+            pcall(function() progress = questDefinitions:Progress(name, profile) end)
+            local complete = type(progress) == "table" and #tasks > 0
+            local parts = {tostring(display)}
+            for index, taskInfo in ipairs(tasks) do
+                local status = type(progress) == "table" and progress[index] or nil
+                local done = status and type(status[1]) == "number" and status[1] >= 1
+                if not done then complete = false end
+
+                local description = taskInfo.Description
+                if description == nil or taskInfo.OverrideDesc then
+                    pcall(function() description = questDefinitions.GetTaskDescription(profile, taskInfo) end)
+                end
+                if type(description) == "function" then
+                    local resolved, value = pcall(description, profile)
+                    description = resolved and value or nil
+                end
+                if type(description) == "string" then
+                    if status and status[2] ~= nil and status[3] ~= nil then
+                        description = description .. " " .. tostring(status[2]) .. "/" .. tostring(status[3])
+                    end
+                    if done then description = "✓ " .. description end
+                    table.insert(parts, description)
+                end
+            end
+
+            local npc = definition and definition.NPC
+            table.insert(parts, complete and (npc and ("Complete; return to " .. tostring(npc)) or "Complete") or "In progress")
+            table.insert(cards, table.concat(parts, " | "))
+            if name == "Dandelion Deed" and complete then dandelionReady = true end
         end
     end
-    return ("Quests: "..table.concat(cards," || ")):sub(1,180),dandelionReady
+    if #cards == 0 then return "Quests: no active quests", false end
+    return ("Quests: " .. table.concat(cards, " || ")):sub(1, 180), dandelionReady
 end
 
 local dandelionTurnInBusy, dandelionTurnInSent = false, false
