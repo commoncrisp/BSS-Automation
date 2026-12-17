@@ -185,30 +185,101 @@ local function hiveText(hive)
     return string.format("Hive: %d bees, %d/%d cells; %d empty%s | %s", #hive.bees, #hive.bees, hive.total, hive.empty, empty, cells)
 end
 
+local STARTER_QUESTS = {
+    "Treat Tutorial", "Bonding With Bees", "Search For A Sunflower Seed",
+    "Sunflower Start", "Dandelion Deed", "Pollen Fetcher", "Red Request",
+    "Into The Blue", "Variety Fetcher"
+}
+
 local function questText()
-    local found, seen = {}, {}
+    local rows = {}
     for _, object in ipairs(playerGui:GetDescendants()) do
-        if object:IsA("TextLabel") and object.Visible then
-            local inQuest = false
+        if object:IsA("TextLabel") and object.Visible and object.AbsoluteSize.Y > 0 then
+            local visible = true
             local ancestor = object.Parent
             while ancestor and ancestor ~= playerGui do
-                local name = ancestor.Name:lower()
-                if name:find("quest", 1, true) or name:find("blackbear", 1, true) then
-                    inQuest = true
-                    break
-                end
+                if ancestor:IsA("GuiObject") and not ancestor.Visible then visible = false; break end
                 ancestor = ancestor.Parent
             end
-            local value = object.Text:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
-            if value ~= "" and (inQuest or value:lower():find("quest", 1, true)) and not seen[value] then
-                seen[value] = true
-                table.insert(found, value:sub(1, 55))
-                if #found >= 3 then break end
+            local value = object.Text:gsub("<[^>]->", ""):gsub("%s+", " ")
+                :gsub("^%s+", ""):gsub("%s+$", "")
+            if visible and value ~= "" then
+                table.insert(rows, {text=value, y=object.AbsolutePosition.Y})
             end
         end
     end
-    if #found == 0 then return "Quest UI: no visible details" end
-    return ("Quest: " .. table.concat(found, " | ")):sub(1, 140)
+    table.sort(rows, function(a,b) return a.y < b.y end)
+    local titles, found = {}, {}
+    for i,row in ipairs(rows) do
+        for _,title in ipairs(STARTER_QUESTS) do
+            if row.text:lower() == title:lower() and not found[title] then
+                found[title]=true
+                table.insert(titles,{name=title,index=i})
+                break
+            end
+        end
+    end
+    table.sort(titles,function(a,b) return a.index < b.index end)
+    local cards, dandelionReady = {}, false
+    for n,title in ipairs(titles) do
+        local parts={title.name}
+        local last=titles[n+1] and titles[n+1].index or (#rows+1)
+        for i=title.index+1,last-1 do
+            local value=rows[i].text
+            local lower=value:lower()
+            if lower:find("collect",1,true) or lower:find("feed",1,true)
+                or lower:find("raise",1,true) or lower:find("complete",1,true)
+                or lower:find("reward",1,true) or lower:find("talk to",1,true) then
+                table.insert(parts,value)
+            end
+        end
+        local card=table.concat(parts," | ")
+        table.insert(cards,card)
+        if title.name=="Dandelion Deed" then
+            local lower=card:lower()
+            dandelionReady=lower:find("complete",1,true)~=nil
+                and lower:find("talk to black bear",1,true)~=nil
+        end
+    end
+    if #cards==0 then return "Quest UI: no supported starter quest detected",false end
+    return ("Quests: "..table.concat(cards," || ")):sub(1,180),dandelionReady
+end
+
+local dandelionTurnInBusy, dandelionTurnInSent = false, false
+local questActionStatus = ""
+local function tryTurnInDandelionDeed(ready)
+    if not ready or dandelionTurnInBusy or dandelionTurnInSent or stopped then return end
+    dandelionTurnInBusy=true
+    questActionStatus="Turning in Dandelion Deed..."
+    task.spawn(function()
+        local events=rs:FindFirstChild("Events")
+        local update=events and events:FindFirstChild("UpdatePlayerNPCState")
+        local complete=events and events:FindFirstChild("CompleteQuest")
+        local ok,err=pcall(function()
+            assert(update and update:IsA("RemoteEvent"),"Missing UpdatePlayerNPCState")
+            assert(complete and complete:IsA("RemoteEvent"),"Missing CompleteQuest")
+            update:FireServer("Black Bear",2,"Finish")
+            task.wait(0.25)
+            complete:FireServer("Dandelion Deed")
+            task.wait(0.25)
+            update:FireServer("Black Bear",3,"Start")
+        end)
+        dandelionTurnInSent=true
+        dandelionTurnInBusy=false
+        if not ok then
+            questActionStatus="Quest turn-in failed: "..tostring(err)
+            return
+        end
+        for _=1,12 do
+            task.wait(0.5)
+            local display=questText()
+            if display:find("Pollen Fetcher",1,true) then
+                questActionStatus="Turn-in confirmed; Pollen Fetcher is active"
+                return
+            end
+        end
+        questActionStatus="Turn-in sent; next quest not confirmed in GUI"
+    end)
 end
 
 local MAP_TARGETS = {{"Bear", "Black Bear"}, {"EggShop", "Basic Egg Shop"}, {"NoobShop", "Noob Shop"}, {"Sun", "Sunflower Field"}, {"Dan", "Dandelion Field"}, {"Mush", "Mushroom Field"}, {"Blue", "Blue Flower Field"}, {"Clover", "Clover Field"}}
@@ -264,10 +335,12 @@ local function show(status)
     local bees = number({"BeeCount"})
     if bees == nil then bees = hive and #hive.bees or nil end
     local eggs = number({"Eggs", "Basic"}, "BasicEggs")
+    local questDisplay, dandelionReady = questText()
+    tryTurnInDandelionDeed(dandelionReady)
     label.Text = string.format(
         "Honey %s | Pollen %s/%s | Bees %s | Basic eggs %s\n%s\n%s\n%s\n%s\n%s\n%s",
         honey or "?", pollen or "?", capacity or "?", bees or "?", eggs or "?",
-        inventoryText(), equipmentText(), hiveText(hive), questText(), mapText(), status)
+        inventoryText(), equipmentText(), hiveText(hive), questDisplay, mapText(), questActionStatus ~= "" and questActionStatus or status)
     return honey ~= nil or pollen ~= nil or bees ~= nil or eggs ~= nil or hive ~= nil
 end
 
