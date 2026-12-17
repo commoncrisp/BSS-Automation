@@ -1,6 +1,6 @@
 -- LocalScript for StarterPlayerScripts in your own Studio test place.
 -- Uses existing game data and a standard ProximityPrompt. No simulated rewards.
-if not game:GetService("RunService"):IsStudio() then return end
+-- Runs on join in your own test place, including outside Studio.
 local player = game:GetService("Players").LocalPlayer
 local rs = game:GetService("ReplicatedStorage")
 local paths = game:GetService("PathfindingService")
@@ -169,4 +169,3 @@ end
 local ok, err = pcall(run)
 release()
 if not ok and not stopped then label.Text = "Stopped: "..tostring(err) end
-

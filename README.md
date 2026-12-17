@@ -1,22 +1,28 @@
 # BSS-Automation
 
-A client-side test for the first five bees. The character walks between three temporary pads. The script simulates the economy in memory and never touches saved player data.
+[HiveStart.client.lua](HiveStart.client.lua) is the only script to install. It runs on the local player in a test place you control. No separate server script or simulated economy is included.
 
-## Try it
+## Run
 
-1. Open a blank Baseplate in Studio. Use a separate test place because this script moves the character.
-2. Add a LocalScript under StarterPlayer > StarterPlayerScripts. Replace its contents with [FiveBees.client.lua](FiveBees.client.lua).
-3. Disable the old server demo if installed. Press Play and leave the movement controls alone. Watch the status panel. Gold is the hive, green is the field and blue is the shop.
-4. Look for **PASS** with 5 bees and 542 honey. Use **Stop / close** to dismiss the demo. Restart Play to reset. If a check fails, the panel displays the error.
+1. Disable any old FiveBees scripts in the place.
+2. Put one LocalScript in StarterPlayer > StarterPlayerScripts and paste in HiveStart.client.lua.
+3. Press Play. The script also runs on join outside Studio, so keep it in a dedicated test place. Use **Stop / close** to end the attempt.
 
-The LocalScript runs automatically on join, including outside Studio, so use a dedicated test place. Each player sees their own pads and simulated balances. Character movement can be visible to others. The original FiveBees.server.lua is a separate Studio-only option. Run only one version at a time.
+## Expected behaviour
 
-## What the test covers
+The panel reads honey, pollen, capacity, bee count and Basic Eggs from available client data. A question mark means the value is unavailable. The script waits up to 12 seconds for data and stops if no progress values are available.
 
-Eight assertions check claim, hatch, missing price, gather, full bag, enough pollen to afford an egg, exact purchase price and stopping at five. The demo then uses Roblox pathfinding and checks arrival before each simulated interaction.
+If you already own a hive it leaves you there. Otherwise it chooses the nearest free hive with an enabled claim prompt, walks toward it, tries once and checks ownership for six seconds. It stops after this step.
 
-The fixture starts with one free egg. Three accelerated 5,000-pollen trips convert to 15,000 honey. Four purchases cost 1,000 + 2,500 + 4,250 + 6,708 = 14,458 honey. The 5,000 capacity and instant gathering are test shortcuts.
+## Game integration
 
-## Next integration step
+The place must already provide player data and a working hive interaction. The reader tries ClientStatCache, player attributes, numeric values and leaderstats. The hive lookup expects Workspace.Honeycombs, an Owner ObjectValue per hive and a ProximityPrompt with Claim in its name or action text. Custom interactions need a matching adapter. The game remains responsible for granting ownership.
 
-Keep the decision function separate from the game. In your own Studio project, map the state fields to your existing player profile and replace the temporary pads with your own interaction points. Confirm that ownership, bag totals and egg counts change after each successful action before moving on. Real quests, inventory reads and game-specific interactions are still pending.
+## Playtest checklist
+
+- Join with a claimed hive. Expect no movement.
+- Join with a free hive. Check the Owner value after the prompt fires.
+- Disable the prompt. Expect a diagnostic instead of a successful claim.
+- Stop during walking. Check that no claim follows.
+
+Egg purchases, gathering and conversion are outside this first milestone.
