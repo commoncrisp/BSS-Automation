@@ -102,8 +102,6 @@ local function endWalk()
     moving=nil
     if human and human.Parent then
         if human.WalkSpeed==appliedSpeed then human.WalkSpeed=originalSpeed end
-        local root=human.Parent:FindFirstChild("HumanoidRootPart")
-        if root then human:MoveTo(root.Position) end
         human:Move(Vector3.zero)
     end
 end
@@ -437,89 +435,106 @@ local function destination(h, id)
     return Vector3.new(platformX[id], 5.9, 330.6)
 end
 
--- Keep the path alive while following it. Never run straight at a failed target.
+-- Follow long straight segments continuously. Keep the navigation mesh's
+-- corners and jump points, and replan from the current position on a stall.
+local function flat(v) return Vector3.new(v.X,0,v.Z) end
+local function straight(points,i)
+    local a,b,c=points[i-1],points[i],points[i+1]
+    if not a or not c or b.Action~=Enum.PathWaypointAction.Walk or c.Action~=Enum.PathWaypointAction.Walk then return false end
+    local u,v=b.Position-a.Position,c.Position-b.Position
+    return u.Magnitude>0 and v.Magnitude>0 and u.Unit:Dot(v.Unit)>0.9998
+end
+
 local function walkTo(root,human,goal,valid,near,tickCollector,name)
     if not valid() then return false,"interrupted" end
     if near() then return true end
     if human.WalkSpeed<=0 then return false,"movement disabled" end
-    moving=human
-    originalSpeed=human.WalkSpeed
-    appliedSpeed=originalSpeed*WALK_SPEED_MULTIPLIER
-    human.WalkSpeed=appliedSpeed
-    local function flat(v) return Vector3.new(v.X,0,v.Z) end
-    local function follow(dest,radius)
-        local path=paths:CreatePath({AgentRadius=radius,AgentHeight=5,AgentCanJump=true,WaypointSpacing=4})
+    if moving~=human then
+        endWalk()
+        moving=human
+        originalSpeed=human.WalkSpeed
+        appliedSpeed=originalSpeed*WALK_SPEED_MULTIPLIER
+        human.WalkSpeed=appliedSpeed
+    end
+    local params=RaycastParams.new()
+    params.FilterDescendantsInstances={human.Parent}
+    params.RespectCanCollide=true
+    local function follow(attempt)
         local index,blocked=1,false
-        local connection=path.Blocked:Connect(function(i)
-            if i>=index then blocked=true end
-        end)
-        local ok,reason=pcall(function()
-            path:ComputeAsync(root.Position,dest)
-            if path.Status~=Enum.PathStatus.Success then return "no path" end
-            for i,node in ipairs(path:GetWaypoints()) do
+        local path,connection
+        local function route()
+            local delta=goal-root.Position
+            -- Short, level trips within the field need no path computation.
+            if tickCollector and attempt==1 and math.abs(delta.Y)<3 and delta.Magnitude<24
+                and not workspace:Blockcast(CFrame.new(root.Position),Vector3.new(3,4,3),delta,params) then
+                return {{Position=goal,Action=Enum.PathWaypointAction.Walk}}
+            end
+            path=paths:CreatePath({AgentRadius=attempt==2 and 3 or 2,AgentHeight=5,AgentCanJump=true,WaypointSpacing=8})
+            path:ComputeAsync(root.Position,goal)
+            if path.Status~=Enum.PathStatus.Success then return {} end
+            connection=path.Blocked:Connect(function(i)
+                if i>=index then blocked=true end
+            end)
+            return path:GetWaypoints()
+        end
+        local function traverse()
+            local points=route()
+            if #points==0 then return "no path" end
+            for i,node in ipairs(points) do
                 index=i
                 if not valid() or near() then break end
                 if blocked then return "blocked" end
-                local point=node.Position
-                local function reached()
-                    return flat(point-root.Position).Magnitude<=2.1 and math.abs(point.Y-root.Position.Y)<5
-                end
-                if node.Action==Enum.PathWaypointAction.Jump then human.Jump=true end
-                if not reached() then
-                    local best,last=math.huge,os.clock()
-                    human:MoveTo(point)
-                    while valid() and not near() and not reached() do
-                        if blocked then return "blocked" end
-                        local d=(point-root.Position).Magnitude
-                        if d<best-0.25 then best,last=d,os.clock() end
-                        if os.clock()-last>1.1 then return "stalled" end
-                        if name then questActionStatus=string.format("%s  •  %.0f studs",name,flat(goal-root.Position).Magnitude) end
-                        if tickCollector then tickCollector() end
-                        task.wait(0.03)
+                -- The first path waypoint is the start, not a destination.
+                if (i>1 or #points==1) and not straight(points,i) then
+                    local point=node.Position
+                    local initial=flat(point-root.Position)
+                    local final=i==#points
+                    local function reached()
+                        local left=flat(point-root.Position)
+                        if math.abs(point.Y-root.Position.Y)>5 then return false end
+                        if final then return near() end
+                        return left.Magnitude<=2.3 or (left.Magnitude<=4 and left:Dot(initial)<=0)
+                    end
+                    if node.Action==Enum.PathWaypointAction.Jump then human.Jump=true end
+                    if not reached() then
+                        local best,last,issued=math.huge,os.clock(),os.clock()
+                        human:MoveTo(point)
+                        while valid() and not near() and not reached() do
+                            if blocked then return "blocked" end
+                            local d=(point-root.Position).Magnitude
+                            local now=os.clock()
+                            if d<best-0.35 then best,last=d,now end
+                            if now-last>1.25 then return "stalled" end
+                            if now-issued>6 then human:MoveTo(point) issued=now end
+                            if name then questActionStatus=string.format("%s  •  %.0f studs",name,flat(goal-root.Position).Magnitude) end
+                            if tickCollector then tickCollector() end
+                            task.wait()
+                        end
                     end
                 end
             end
             return "route ended"
-        end)
-        connection:Disconnect()
-        path:Destroy()
-        if moving==human and root.Parent and human.Parent then human:MoveTo(root.Position) end
-        return ok and reason or tostring(reason)
-    end
-
-    local params=RaycastParams.new()
-    params.FilterDescendantsInstances={human.Parent}
-    params.RespectCanCollide=true
-    local reason="interrupted"
-    for attempt=1,5 do
-        if not valid() or near() then break end
-        -- Alternate wider clearance and normal clearance for narrow passages.
-        reason=follow(goal,attempt%2==0 and 3 or 2)
-        if not valid() or near() or attempt==5 then break end
-        note("Rerouting • "..reason.." • "..attempt.."/4")
-        local direction=flat(goal-root.Position)
-        if direction.Magnitude>0.1 then
-            local forward=direction.Unit
-            local right=Vector3.new(-forward.Z,0,forward.X)
-            local sign=attempt%2==0 and -1 or 1
-            for _,side in ipairs({sign,-sign,0}) do
-                local offset=right*side*(attempt<=2 and 8 or 15)-forward*(side==0 and 8 or 3)
-                local p=root.Position+offset
-                local floor=workspace:Raycast(p+Vector3.new(0,4,0),Vector3.new(0,-14,0),params)
-                if floor and floor.Normal.Y>0.65 and math.abs(root.Position.Y-floor.Position.Y)<=6
-                    and not workspace:Raycast(root.Position,offset,params) then
-                    local before=root.Position
-                    follow(floor.Position,2)
-                    if not valid() or near() or flat(root.Position-before).Magnitude>3 then break end
-                end
-            end
         end
+        local ok,reason=pcall(traverse)
+        if connection then connection:Disconnect() end
+        if path then path:Destroy() end
+        if not ok then error(reason) end
+        return reason
     end
-    endWalk()
+    local reason="interrupted"
+    for attempt=1,3 do
+        if not valid() or near() then break end
+        reason=follow(attempt)
+        if not valid() or near() then break end
+        note("Route "..attempt.." • "..reason)
+    end
+    local arrived=valid() and near()
+    -- Keep moving between successive field targets. A new MoveTo replaces
+    -- the previous one without a stop or a speed reset at each flower.
+    if not arrived or not tickCollector then endWalk() end
+    if arrived then return true end
     if not valid() then return false,"interrupted" end
-    if near() then return true end
-    note("Route failed • "..reason)
-    task.wait(0.8)
+    task.wait(0.5)
     return false,reason
 end
 
@@ -764,6 +779,9 @@ local function gather(root,human,valid,name,cap,objective)
     local start=number({"Pollen"})
     local limit=os.clock()+18
     local visited={}
+    local radius=zone and math.clamp(math.min(zone.Size.X,zone.Size.Z)*0.35,2,10) or 8
+    local circuit={Vector3.new(1,0,0),Vector3.new(0,0,1),Vector3.new(-1,0,0),Vector3.new(0,0,-1)}
+    local cursor=0
     while active() and os.clock()<limit do
         collect()
         local target,best=nil,-math.huge
@@ -774,7 +792,7 @@ local function gather(root,human,valid,name,cap,objective)
                     local d=(v.Position-root.Position).Magnitude
                     local kind=v:GetAttribute("TokenType") or v.Name
                     local score=(tostring(kind):lower():find("ticket") and 30 or 0)-d
-                    if d<18 and score>best then target,best=v,score end
+                    if d>2.5 and d<18 and score>best then target,best=v,score end
                 end
             end
         end
@@ -785,8 +803,9 @@ local function gather(root,human,valid,name,cap,objective)
             note("Token • "..tostring(target:GetAttribute("TokenType") or target.Name))
         else
             local flowers=workspace:FindFirstChild("Flowers")
-            for i=1,6 do
-                local p=goal+Vector3.new(math.random(-9,9),0,math.random(-9,9))
+            for i=1,#circuit do
+                cursor=cursor%#circuit+1
+                local p=goal+circuit[cursor]*radius
                 if inside(p) then
                     local hit=workspace:Raycast(p+Vector3.new(0,4,0),Vector3.new(0,-12,0),params)
                     if not hit or not flowers or not hit.Instance:IsDescendantOf(flowers)
@@ -794,9 +813,10 @@ local function gather(root,human,valid,name,cap,objective)
                 end
             end
         end
-        fieldWalk(root,human,ground(pos or goal),active,name,collect)
-        task.wait(0.2)
+        if not fieldWalk(root,human,ground(pos or goal),active,name,collect) then break end
+        task.wait()
     end
+    endWalk()
     if active() and number({"Pollen"})==start then note("No pollen gained • check collector and field") end
 end
 
@@ -947,5 +967,6 @@ while not stopped and not finished and gui.Parent do
     task.wait(ok and 0.7 or 3)
 end
 endWalk()
+
 
 
