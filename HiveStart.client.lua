@@ -1,5 +1,7 @@
 -- Only run in the configured multiplayer test place.
 local TEST_PLACE_ID = 1537690962
+local USE_TWEEN_FLIGHT = true -- Set false to restore walking and pathfinding.
+local FLIGHT_SPEED = 32 -- studs per second
 local WALK_SPEED_MULTIPLIER = 2 -- 1 = normal speed, 2 = double
 if game.PlaceId ~= TEST_PLACE_ID then
     warn(("HiveStart stopped. Expected place %d, got %d."):format(TEST_PLACE_ID, game.PlaceId))
@@ -97,7 +99,17 @@ local function note(msg)
     if #log>18 then table.remove(log) end
 end
 local originalSpeed, appliedSpeed
+local activeFlight
+local function stopFlight()
+    local flight=activeFlight
+    if not flight then return end
+    activeFlight=nil
+    flight.tween:Cancel()
+    flight.tween:Destroy()
+    if flight.root.Parent then flight.root.Anchored=flight.anchored end
+end
 local function endWalk()
+    stopFlight()
     local human=moving
     moving=nil
     if human and human.Parent then
@@ -445,9 +457,37 @@ local function straight(points,i)
     return u.Magnitude>0 and v.Magnitude>0 and u.Unit:Dot(v.Unit)>0.9998
 end
 
+-- Temporary test mode. Move the entire character directly to the target.
+local function flyTo(root,human,goal,valid,near,tickCollector,name)
+    if root.Anchored then return false,"character already anchored" end
+    local distance=(goal-root.Position).Magnitude
+    local duration=math.max(0.05,distance/FLIGHT_SPEED)
+    local tween=game:GetService("TweenService"):Create(root,
+        TweenInfo.new(duration,Enum.EasingStyle.Linear),
+        {CFrame=CFrame.new(goal)*root.CFrame.Rotation})
+    local flight={root=root,anchored=root.Anchored,tween=tween}
+    activeFlight=flight
+    human:Move(Vector3.zero)
+    root.Anchored=true
+    tween:Play()
+    local deadline=os.clock()+duration+1
+    while activeFlight==flight and valid() and root.Parent and os.clock()<deadline do
+        if tween.PlaybackState~=Enum.PlaybackState.Playing then break end
+        if name then questActionStatus=string.format("Flying to %s  •  %.0f studs",name,(goal-root.Position).Magnitude) end
+        if tickCollector then tickCollector() end
+        task.wait()
+    end
+    if activeFlight~=flight then return false,"cancelled" end
+    local arrived=valid() and root.Parent and near()
+    stopFlight()
+    if not arrived then return false,"flight interrupted" end
+    return true
+end
+
 local function walkTo(root,human,goal,valid,near,tickCollector,name)
     if not valid() then return false,"interrupted" end
     if near() then return true end
+    if USE_TWEEN_FLIGHT then return flyTo(root,human,goal,valid,near,tickCollector,name) end
     if human.WalkSpeed<=0 then return false,"movement disabled" end
     if moving~=human then
         endWalk()
@@ -619,7 +659,7 @@ local function run()
             local d = root.Position - goal
             return math.abs(d.Y) <= 6 and Vector2.new(d.X,d.Z).Magnitude <= 4
         end
-        show("Walking to hive "..id.." ("..best.Name..")")
+        show((USE_TWEEN_FLIGHT and "Flying to hive " or "Walking to hive ")..id.." ("..best.Name..")")
         if valid() and not near() then
             local reached, reason = walkTo(root, human, goal, valid, near)
             if not reached then return show("Could not reach hive " .. id .. ": " .. reason) end
@@ -703,7 +743,7 @@ local function visit(root,human,valid,name,pos)
         end
     end
     if not pos then note("Cannot locate "..name) return false end
-    questActionStatus="Walking to "..name
+    questActionStatus=(USE_TWEEN_FLIGHT and "Flying to " or "Walking to ")..name
     local function near()
         local d=root.Position-pos
         return math.abs(d.Y)<8 and Vector2.new(d.X,d.Z).Magnitude<5
@@ -967,6 +1007,3 @@ while not stopped and not finished and gui.Parent do
     task.wait(ok and 0.7 or 3)
 end
 endWalk()
-
-
-
