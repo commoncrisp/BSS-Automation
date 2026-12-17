@@ -659,7 +659,7 @@ task.spawn(function()
                                 local goal=Vector3.new(fieldPosition.X,root.Position.Y,fieldPosition.Z)
                                 local function nearField()
                                     local delta=root.Position-goal
-                                    return math.abs(delta.Y)<=14 and Vector2.new(delta.X,delta.Z).Magnitude<=8
+                                    return math.abs(delta.Y)<=14 and Vector2.new(delta.X,delta.Z).Magnitude<=2
                                 end
                                 local reached=nearField() or select(1,walkTo(root,humanoid,goal,valid,nearField))
                                 if reached and valid() then
@@ -718,56 +718,3 @@ task.spawn(function()
 end)
 
 
--- Keep field movement independent of the loose arrival radius in the collector loop.
-local assistedPatrolIndex = 1
-local fieldApproaches = {Vector3.zero, Vector3.new(8,0,0), Vector3.new(-8,0,0), Vector3.new(0,0,8), Vector3.new(0,0,-8)}
-local fieldPatrol = {Vector3.new(10,0,0), Vector3.new(0,0,10), Vector3.new(-10,0,0), Vector3.new(0,0,-10), Vector3.new(8,0,8), Vector3.new(-8,0,8), Vector3.new(8,0,-8), Vector3.new(-8,0,-8)}
-task.spawn(function()
-    while not stopped and gui.Parent do
-        local objective = pollenObjective()
-        local character = player.Character
-        local root = character and character:FindFirstChild("HumanoidRootPart")
-        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-        if objective and root and humanoid then
-            local fieldName = pollenField(objective.description, root)
-            local fieldPosition = fieldName and pollenFieldPosition(fieldName)
-            if fieldPosition then
-                local function valid()
-                    return not stopped and gui.Parent and player.Character == character and humanoid.Health > 0
-                end
-                local currentDelta = root.Position - fieldPosition
-                local currentDistance = Vector2.new(currentDelta.X, currentDelta.Z).Magnitude
-                if currentDistance > 3 then
-                    questActionStatus = "Walking to " .. fieldName
-                    local reached, reason = false, "no route found"
-                    for _, offset in ipairs(fieldApproaches) do
-                        if not valid() then break end
-                        local goal = Vector3.new(fieldPosition.X + offset.X, root.Position.Y, fieldPosition.Z + offset.Z)
-                        local function nearGoal()
-                            local delta = root.Position - goal
-                            return math.abs(delta.Y) <= 14 and Vector2.new(delta.X, delta.Z).Magnitude <= 2
-                        end
-                        reached, reason = walkTo(root, humanoid, goal, valid, nearGoal)
-                        if reached then break end
-                    end
-                    if not reached and valid() then
-                        questActionStatus = "Path to " .. fieldName .. " failed: " .. tostring(reason)
-                    end
-                else
-                    local offset = fieldPatrol[assistedPatrolIndex]
-                    assistedPatrolIndex = assistedPatrolIndex % #fieldPatrol + 1
-                    local goal = Vector3.new(fieldPosition.X + offset.X, root.Position.Y, fieldPosition.Z + offset.Z)
-                    local function nearGoal()
-                        return (root.Position - goal).Magnitude <= 2
-                    end
-                    questActionStatus = "Moving around " .. fieldName .. " for pollen"
-                    local reached, reason = walkTo(root, humanoid, goal, valid, nearGoal)
-                    if not reached and valid() then
-                        questActionStatus = "Field movement failed: " .. tostring(reason)
-                    end
-                end
-            end
-        end
-        task.wait(0.5)
-    end
-end)
