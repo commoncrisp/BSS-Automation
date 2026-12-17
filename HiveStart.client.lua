@@ -1,5 +1,4 @@
 -- LocalScript for StarterPlayerScripts in your own Studio test place.
--- Uses existing game data and a standard ProximityPrompt. No simulated rewards.
 -- Runs on join in your own test place, including outside Studio.
 local player = game:GetService("Players").LocalPlayer
 local rs = game:GetService("ReplicatedStorage")
@@ -23,17 +22,9 @@ stop.Size = UDim2.fromOffset(126,32)
 stop.Position = UDim2.new(0.5,-63,0.04,116)
 stop.Text = "Stop / close"
 stop.Parent = gui
-local stopped, moving, holding = false, nil, nil
-local function release()
-    if holding then
-        local prompt = holding
-        holding = nil
-        if prompt.Parent then prompt:InputHoldEnd() end
-    end
-end
+local stopped, moving = false, nil
 stop.Activated:Connect(function()
     stopped = true
-    release()
     if moving then moving:Move(Vector3.zero) end
     gui:Destroy()
 end)
@@ -73,15 +64,19 @@ local function owner(hive)
     return "taken"
 end
 
-local function claimPrompt(hive)
-    for _, p in ipairs(hive:GetDescendants()) do
-        if p:IsA("ProximityPrompt") and p.Enabled and
-            (p.ActionText:lower():find("claim",1,true) or p.Name:lower():find("claim",1,true)) then
-            local parent = p.Parent
-            if parent:IsA("Attachment") then return p, parent.WorldPosition end
-            if parent:IsA("BasePart") or parent:IsA("Model") then return p, parent:GetPivot().Position end
-        end
-    end
+
+-- Platform centres from the project's fuzzy_alt and hive_adjuster tables.
+local platformX = {-3, -42.1, -76.5, -114.5, -147.5, -185.5}
+local function hiveId(h)
+    local id = tonumber(h:GetAttribute("HiveId") or h.Name:match("(%d+)%s*$"))
+    if id and platformX[id] then return id end
+end
+
+local function destination(h, id)
+    local pad = h:FindFirstChild("ClaimPad", true)
+    if pad and pad:IsA("BasePart") then return pad.Position end
+    if pad and pad:IsA("Attachment") then return pad.WorldPosition end
+    return Vector3.new(platformX[id], 5.9, 330.6)
 end
 
 local function run()
@@ -113,59 +108,85 @@ local function run()
     local char = player.Character or player.CharacterAdded:Wait()
     local root = assert(char:WaitForChild("HumanoidRootPart", 8),"Missing root")
     local human = assert(char:WaitForChild("Humanoid", 8),"Missing humanoid")
-    local best, prompt, goal, distance = nil, nil, nil, math.huge
-    local free, known = 0, 0
-    for _, h in ipairs(hives:GetChildren()) do
-        local state = owner(h)
-        if state ~= "unknown" then known = known+1 end
-        if state == "free" then
-            free = free+1
-            local p, pos = claimPrompt(h)
-            if p and (pos-root.Position).Magnitude < distance then
-                best, prompt, goal, distance = h, p, pos, (pos-root.Position).Magnitude
+    if not script or not script:IsA("LocalScript") or not script:IsDescendantOf(player:WaitForChild("PlayerScripts")) then
+        return show("Install HiveStart as a LocalScript in StarterPlayerScripts to claim a hive.")
+    end
+    local events = rs:WaitForChild("Events", 5)
+    local claim = events and events:WaitForChild("ClaimHive", 5)
+    if not claim or not claim:IsA("RemoteEvent") then return show("Missing Events.ClaimHive RemoteEvent") end
+
+    local function active()
+        return not stopped and player.Character == char and human.Health > 0
+    end
+    local tried = {}
+    for attempt = 1, 6 do
+        if not active() then return end
+        if owned() then return show("Hive already claimed") end
+        local ids, duplicate = {}, {}
+        for _, h in ipairs(hives:GetChildren()) do
+            local id = hiveId(h)
+            if id then
+                if ids[id] then duplicate[id] = true end
+                ids[id] = h
+            end
+        end
+        local best, id, goal, distance = nil, nil, nil, math.huge
+        for n = 1, 6 do
+            local h = ids[n]
+            if h and not duplicate[n] and not tried[n] and owner(h) == "free" then
+                local pos = destination(h,n)
+                local d = (root.Position-pos).Magnitude
+                if d < distance then best,id,goal,distance = h,n,pos,d end
+            end
+        end
+        if not best then
+            return show("No reachable free hive. Check names ending in 1–6, Owner and platform positions.")
+        end
+        tried[id] = true
+        local function valid()
+            return active() and best.Parent == hives and hiveId(best) == id
+                and owner(best) == "free" and not owned()
+        end
+        local function near()
+            local d = root.Position - goal
+            return math.abs(d.Y) <= 6 and Vector2.new(d.X,d.Z).Magnitude <= 4
+        end
+        show("Walking to hive "..id.." ("..best.Name..")")
+        if valid() and not near() then
+            local path = paths:CreatePath()
+            local computed = pcall(function() path:ComputeAsync(root.Position,goal) end)
+            if computed and path.Status == Enum.PathStatus.Success then
+                for _, point in ipairs(path:GetWaypoints()) do
+                    if not valid() or near() then break end
+                    if point.Action == Enum.PathWaypointAction.Jump then human.Jump = true end
+                    moving = human
+                    human:MoveTo(point.Position)
+                    local reached = human.MoveToFinished:Wait()
+                    moving = nil
+                    if not reached then break end
+                end
+            end
+            path:Destroy()
+        end
+        if valid() and near() then
+            show("At hive "..id..". Checking ownership...")
+            if valid() and near() then
+                claim:FireServer(id)
+                for _ = 1, 24 do
+                    if not active() then return end
+                    local mine = owned()
+                    if mine then return show("Confirmed ownership of "..mine.Name) end
+                    if owner(best) == "taken" then break end
+                    task.wait(0.25)
+                end
+                if owner(best) ~= "taken" then
+                    if owned() then return show("Confirmed ownership of "..owned().Name) end
+                    return show("Hive "..id.." did not confirm within 6 seconds. Check the pad and claim handler.")
+                end
             end
         end
     end
-    if known == 0 then return show("No Owner ObjectValues found. Check the hive layout.") end
-    if free == 0 then return show("No confirmed free hive.") end
-    if not prompt then return show(free.." free hive(s). No standard Claim prompt. Check the interaction script.") end
-    local function valid()
-        return not stopped and player.Character == char and human.Health > 0 and
-            not owned() and owner(best) == "free" and prompt:IsDescendantOf(best) and prompt.Enabled
-    end
-    local function near()
-        return (root.Position-goal).Magnitude <= prompt.MaxActivationDistance
-    end
-    if not near() then
-        show("Walking to "..best.Name)
-        local path = paths:CreatePath()
-        path:ComputeAsync(root.Position,goal)
-        if path.Status ~= Enum.PathStatus.Success then return show("No walkable path to "..best.Name) end
-        for _, point in ipairs(path:GetWaypoints()) do
-            if near() or not valid() then break end
-            moving = human
-            if point.Action == Enum.PathWaypointAction.Jump then human.Jump = true end
-            human:MoveTo(point.Position)
-            local reached = human.MoveToFinished:Wait()
-            moving = nil
-            if not reached then break end
-        end
-    end
-    if not valid() then return show("Character or hive state changed. No claim attempted.") end
-    if not near() then return show("Outside claim range. Check the path to the platform.") end
-    show("Trying the Claim prompt on "..best.Name)
-    if not valid() or not near() then return end
-    holding = prompt
-    prompt:InputHoldBegin()
-    task.wait(prompt.HoldDuration+0.15)
-    release()
-    for _ = 1, 24 do
-        if stopped then return end
-        if owner(best) == "mine" then return show("Claim confirmed for "..best.Name) end
-        task.wait(0.25)
-    end
-    show("Claim attempted. Ownership was not confirmed. Check the game's claim handler.")
+    show("No remaining reachable free hive.")
 end
 local ok, err = pcall(run)
-release()
 if not ok and not stopped then label.Text = "Stopped: "..tostring(err) end

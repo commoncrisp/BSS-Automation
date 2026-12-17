@@ -1,28 +1,14 @@
 # BSS-Automation
 
-[HiveStart.client.lua](HiveStart.client.lua) is the only script to install. It runs on the local player in a test place you control. No separate server script or simulated economy is included.
+Install [HiveStart.client.lua](HiveStart.client.lua) as a LocalScript in StarterPlayer > StarterPlayerScripts in your own place. Disable previous demos and press Play. The script starts automatically. Use Stop / close to cancel.
 
-## Run
+The panel reads available progress before movement. A question mark means a value was unavailable. Existing hive ownership skips the claim.
 
-1. Disable any old FiveBees scripts in the place.
-2. Put one LocalScript in StarterPlayer > StarterPlayerScripts and paste in HiveStart.client.lua.
-3. Press Play. The script also runs on join outside Studio, so keep it in a dedicated test place. Use **Stop / close** to end the attempt.
+## Hive setup
 
-## Expected behaviour
+- Each hive under Workspace.Honeycombs needs an Owner ObjectValue pointing to its player or empty when free.
+- Give each hive a unique HiveId attribute from 1 to 6 or a name ending in its number. Duplicate IDs are skipped.
+- Put a ClaimPad part or attachment at the walkable claim point in each hive if your map differs from the old project. Otherwise the script uses the six positions from fuzzy_alt and hive_adjuster.
+- The place must already handle ReplicatedStorage.Events.ClaimHive and validate proximity, availability and ownership on the server.
 
-The panel reads honey, pollen, capacity, bee count and Basic Eggs from available client data. A question mark means the value is unavailable. The script waits up to 12 seconds for data and stops if no progress values are available.
-
-If you already own a hive it leaves you there. Otherwise it chooses the nearest free hive with an enabled claim prompt, walks toward it, tries once and checks ownership for six seconds. It stops after this step.
-
-## Game integration
-
-The place must already provide player data and a working hive interaction. The reader tries ClientStatCache, player attributes, numeric values and leaderstats. The hive lookup expects Workspace.Honeycombs, an Owner ObjectValue per hive and a ProximityPrompt with Claim in its name or action text. Custom interactions need a matching adapter. The game remains responsible for granting ownership.
-
-## Playtest checklist
-
-- Join with a claimed hive. Expect no movement.
-- Join with a free hive. Check the Owner value after the prompt fires.
-- Disable the prompt. Expect a diagnostic instead of a successful claim.
-- Stop during walking. Check that no claim follows.
-
-Egg purchases, gathering and conversion are outside this first milestone.
+The client walks to the nearest eligible hive. If blocked or taken it can select another. It checks distance and ownership before sending the chosen number and waits up to six seconds for ownership. An unanswered request stops the run. The client never assigns ownership itself.
