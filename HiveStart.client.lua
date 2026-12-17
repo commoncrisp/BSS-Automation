@@ -1,5 +1,9 @@
--- LocalScript for StarterPlayerScripts in your own Studio test place.
--- Runs on join in your own test place, including outside Studio.
+-- Only run in the configured multiplayer test place.
+local TEST_PLACE_ID = 1932640962
+if game.PlaceId ~= TEST_PLACE_ID then
+    warn(("HiveStart stopped. Expected place %d, got %d."):format(TEST_PLACE_ID, game.PlaceId))
+    return
+end
 local player = game:GetService("Players").LocalPlayer
 local rs = game:GetService("ReplicatedStorage")
 local paths = game:GetService("PathfindingService")
@@ -108,9 +112,6 @@ local function run()
     local char = player.Character or player.CharacterAdded:Wait()
     local root = assert(char:WaitForChild("HumanoidRootPart", 8),"Missing root")
     local human = assert(char:WaitForChild("Humanoid", 8),"Missing humanoid")
-    if not script or not script:IsA("LocalScript") or not script:IsDescendantOf(player:WaitForChild("PlayerScripts")) then
-        return show("Install HiveStart as a LocalScript in StarterPlayerScripts to claim a hive.")
-    end
     local events = rs:WaitForChild("Events", 5)
     local claim = events and events:WaitForChild("ClaimHive", 5)
     if not claim or not claim:IsA("RemoteEvent") then return show("Missing Events.ClaimHive RemoteEvent") end
