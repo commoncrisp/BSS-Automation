@@ -530,3 +530,173 @@ task.spawn(function()
         show("Live player state")
     end
 end)
+
+
+-- Complete active pollen objectives by walking to their field, using the equipped collector,
+-- and returning to the owned hive when the backpack fills.
+local pollenAutomationBusy = false
+local function pollenObjective()
+    if not cache or not questDefinitions then return nil end
+    local ok, profile = pcall(function() return cache:Get() end)
+    if not ok or type(profile) ~= "table" or type(profile.Quests) ~= "table" then return nil end
+    for _, activeQuest in ipairs(profile.Quests.Active or {}) do
+        local name = activeQuest.Name
+        local definition
+        pcall(function() definition = questDefinitions:Get(name) end)
+        local tasks = definition and definition.Tasks or {}
+        if type(tasks) == "function" then
+            local loaded, value = pcall(tasks, profile)
+            tasks = loaded and type(value) == "table" and value or {}
+        end
+        local progress
+        pcall(function() progress = questDefinitions:Progress(name, profile) end)
+        for index, taskInfo in ipairs(tasks) do
+            local status = type(progress) == "table" and progress[index] or nil
+            local done = status and type(status[1]) == "number" and status[1] >= 1
+            local description = taskInfo.Description
+            if description == nil or taskInfo.OverrideDesc then
+                pcall(function() description = questDefinitions.GetTaskDescription(profile, taskInfo) end)
+            end
+            if type(description) == "function" then
+                local loaded, value = pcall(description, profile)
+                description = loaded and value or nil
+            end
+            if not done and type(description) == "string" and description:lower():find("pollen", 1, true) then
+                return {quest=name, description=description, current=status and status[2] or 0, target=status and status[3]}
+            end
+        end
+    end
+end
+
+local function pollenField(description, root)
+    local names = {"Sunflower Field", "Dandelion Field", "Mushroom Field", "Blue Flower Field", "Clover Field", "Strawberry Field", "Spider Field", "Bamboo Field", "Pineapple Patch"}
+    local lower = description:lower()
+    local candidates = {}
+    for _, name in ipairs(names) do
+        local short = name:gsub(" Field$", ""):gsub(" Patch$", ""):lower()
+        if lower:find(short, 1, true) then return name end
+    end
+    if lower:find("red pollen", 1, true) then candidates={"Mushroom Field","Strawberry Field"}
+    elseif lower:find("blue pollen", 1, true) then candidates={"Blue Flower Field","Bamboo Field"}
+    else candidates={"Dandelion Field","Sunflower Field","Clover Field","Mushroom Field","Blue Flower Field"} end
+    local chosen, nearest
+    for _, name in ipairs(candidates) do
+        for _, object in ipairs(workspace:GetDescendants()) do
+            if object.Name:lower() == name:lower() then
+                local pos = targetPosition(object)
+                if pos then
+                    local distance = (root.Position-pos).Magnitude
+                    if not nearest or distance < nearest then chosen,nearest=name,distance end
+                end
+                break
+            end
+        end
+    end
+    return chosen
+end
+
+local function pollenFieldPosition(name)
+    for _, object in ipairs(workspace:GetDescendants()) do
+        if object.Name:lower() == name:lower() then
+            local pos = targetPosition(object)
+            if pos then return pos end
+        end
+    end
+end
+
+task.spawn(function()
+    while not stopped and gui.Parent do
+        if not pollenAutomationBusy then
+            pollenAutomationBusy = true
+            task.spawn(function()
+                local ok, err = pcall(function()
+                    while not stopped and gui.Parent do
+                        local objective = pollenObjective()
+                        if not objective then
+                            questActionStatus = "Waiting for an active pollen objective"
+                            task.wait(2)
+                            continue
+                        end
+                        local character = player.Character
+                        local root = character and character:FindFirstChild("HumanoidRootPart")
+                        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+                        if not root or not humanoid then task.wait(1); continue end
+                        local capacity = number({"Capacity"}) or 200
+                        local pollen = number({"Pollen"}) or 0
+                        local function valid()
+                            return not stopped and gui.Parent and player.Character == character and humanoid.Health > 0
+                        end
+                        if pollen >= capacity - 10 then
+                            local hive = findOwnedHive()
+                            local id = hive and hiveId(hive)
+                            if id then
+                                local goal = destination(hive,id)
+                                local function nearHive()
+                                    local delta=root.Position-goal
+                                    return math.abs(delta.Y)<=8 and Vector2.new(delta.X,delta.Z).Magnitude<=7
+                                end
+                                questActionStatus="Returning to hive to convert pollen"
+                                if not nearHive() then walkTo(root,humanoid,goal,valid,nearHive) end
+                                local before=number({"Pollen"}) or pollen
+                                for _=1,30 do
+                                    if not valid() then break end
+                                    task.wait(1)
+                                    local now=number({"Pollen"}) or before
+                                    if now < before-2 or now <= 5 then break end
+                                end
+                            else
+                                questActionStatus="Pollen full; owned hive not found"
+                                task.wait(2)
+                            end
+                        else
+                            local fieldName=pollenField(objective.description,root)
+                            local fieldPosition=fieldName and pollenFieldPosition(fieldName)
+                            if not fieldPosition then
+                                questActionStatus="Cannot locate pollen field"
+                                task.wait(2)
+                            else
+                                questActionStatus=string.format("Gathering %s at %s (%s/%s)",objective.quest,fieldName,tostring(objective.current),tostring(objective.target or "?"))
+                                local goal=Vector3.new(fieldPosition.X,root.Position.Y,fieldPosition.Z)
+                                local function nearField()
+                                    local delta=root.Position-goal
+                                    return math.abs(delta.Y)<=14 and Vector2.new(delta.X,delta.Z).Magnitude<=8
+                                end
+                                local reached=nearField() or select(1,walkTo(root,humanoid,goal,valid,nearField))
+                                if reached and valid() then
+                                    local collector
+                                    for _, item in ipairs(character:GetChildren()) do
+                                        if item:IsA("Tool") and COLLECTOR_SET[item.Name] then collector=item; break end
+                                    end
+                                    if not collector then
+                                        questActionStatus="Equip a collector to gather pollen"
+                                        task.wait(2)
+                                    else
+                                        local offsets={Vector3.zero,Vector3.new(5,0,0),Vector3.new(0,0,5),Vector3.new(-5,0,0)}
+                                        local step=1
+                                        while valid() do
+                                            local current=pollenObjective()
+                                            if not current or current.quest~=objective.quest or current.description~=objective.description then break end
+                                            if (number({"Pollen"}) or 0) >= (number({"Capacity"}) or 200)-10 then break end
+                                            pcall(function() collector:Activate() end)
+                                            local roam=Vector3.new(fieldPosition.X+offsets[step].X,root.Position.Y,fieldPosition.Z+offsets[step].Z)
+                                            step=step%#offsets+1
+                                            if (root.Position-roam).Magnitude>4 then
+                                                local function nearRoam() return (root.Position-roam).Magnitude<=4 end
+                                                walkTo(root,humanoid,roam,valid,nearRoam)
+                                            end
+                                            task.wait(0.6)
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                        task.wait(0.4)
+                    end
+                end)
+                pollenAutomationBusy=false
+                if not ok and not stopped then questActionStatus="Pollen action error: "..tostring(err) end
+            end)
+        end
+        task.wait(1)
+    end
+end)
