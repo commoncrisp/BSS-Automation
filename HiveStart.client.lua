@@ -99,6 +99,12 @@ local function note(msg)
     if #log>18 then table.remove(log) end
 end
 local originalSpeed, appliedSpeed
+local heldCollector
+local function releaseCollector()
+    local tool=heldCollector
+    heldCollector=nil
+    if tool and tool.Parent then tool:Deactivate() end
+end
 local activeFlight
 local function stopFlight()
     local flight=activeFlight
@@ -110,6 +116,7 @@ local function stopFlight()
 end
 local function endWalk()
     stopFlight()
+    releaseCollector()
     local human=moving
     moving=nil
     if human and human.Parent then
@@ -780,7 +787,11 @@ local function gather(root,human,valid,name,cap,objective)
     if not center then note("Missing "..name) task.wait(2) return end
     local zones=workspace:FindFirstChild("FlowerZones")
     local zone=zones and zones:FindFirstChild(name)
-    if zone and not zone:IsA("BasePart") then zone=nil end
+    if not zone or not zone:IsA("BasePart") then
+        questActionStatus="Waiting for field boundaries"
+        note("Missing FlowerZones part • "..name)
+        return
+    end
     local params=RaycastParams.new()
     params.FilterDescendantsInstances={player.Character}
     params.RespectCanCollide=true
@@ -789,10 +800,12 @@ local function gather(root,human,valid,name,cap,objective)
         return hit and hit.Position+Vector3.new(0,3,0) or p
     end
     local goal=ground(center)
-    local function inside(p)
-        if not zone then return (p-goal).Magnitude<=13 end
+    local halfX,halfZ=zone.Size.X/2,zone.Size.Z/2
+    local margin=math.min(5,math.min(halfX,halfZ)*0.35)
+    local function inside(p,inset)
         local d=zone.CFrame:PointToObjectSpace(p)
-        return math.abs(d.X)<zone.Size.X/2 and math.abs(d.Z)<zone.Size.Z/2 and math.abs(d.Y)<12
+        return math.abs(d.X)<halfX-(inset or 0) and math.abs(d.Z)<halfZ-(inset or 0)
+            and math.abs(p.Y-goal.Y)<10
     end
     local checkAt,ended=0,false
     local function active()
@@ -806,20 +819,82 @@ local function gather(root,human,valid,name,cap,objective)
         return not ended
     end
     if not inside(root.Position) and not fieldWalk(root,human,goal,active,name) then return end
-    local nextClick=0
-    local function collect()
-        if not inside(root.Position) or os.clock()<nextClick or not active() then return end
-        nextClick=os.clock()+0.65
-        local events=rs:FindFirstChild("Events")
-        if events and events:FindFirstChild("ToolCollect") then remote("ToolCollect") return end
-        local tool=player.Character:FindFirstChildOfClass("Tool")
-        if tool and COLLECTOR_SET[tool.Name] then tool:Activate() task.wait(0.08) tool:Deactivate()
-        else note("No equipped collector or ToolCollect") end
+    if not active() or not inside(root.Position) or human.WalkSpeed<=0 then return end
+    -- Travel ends here. Field targets always use normal humanoid walking.
+    endWalk()
+    moving=human
+    originalSpeed=human.WalkSpeed
+    appliedSpeed=originalSpeed*WALK_SPEED_MULTIPLIER
+    human.WalkSpeed=appliedSpeed
+
+    local function findCollector(container)
+        if not container then return end
+        local equipped=read("EquippedCollector")
+        for _,obj in ipairs(container:GetChildren()) do
+            if obj:IsA("Tool") and (COLLECTOR_SET[obj.Name] or obj.Name==equipped) then return obj end
+        end
     end
     local start=number({"Pollen"})
+    local lastPollen,lastGain=start,os.clock()
+    local nextClick,releaseAt=0,0
+    local events=rs:FindFirstChild("Events")
+    local event=events and events:FindFirstChild("ToolCollect")
+    local canSignal=event and event:IsA("RemoteEvent")
+    local fallback=false
+    local function collect()
+        local now=os.clock()
+        if heldCollector and now>=releaseAt then releaseCollector() end
+        if now<nextClick or not inside(root.Position) then return end
+        nextClick=now+0.65
+        local tool=findCollector(player.Character)
+        if not tool then
+            local stored=findCollector(player:FindFirstChildOfClass("Backpack"))
+            if stored then
+                human:EquipTool(stored)
+                note("Equipping "..stored.Name)
+                return
+            end
+        end
+        local pollen=number({"Pollen"})
+        if pollen and lastPollen and pollen>lastPollen then lastGain=now end
+        lastPollen=pollen or lastPollen
+        if tool and canSignal and now-lastGain>=5 then
+            fallback=not fallback
+            lastGain=now
+            note("No pollen • trying "..(fallback and "ToolCollect" or "Tool:Activate"))
+        end
+        if tool and not fallback then
+            if not tool.Enabled then note(tool.Name.." • disabled or cooling down") return end
+            heldCollector=tool
+            releaseAt=now+0.35
+            tool:Activate()
+            questActionStatus=name.." • "..tool.Name
+        elseif canSignal then
+            event:FireServer()
+            questActionStatus=name.." • ToolCollect"
+        else
+            note("No collector Tool in character or Backpack, no ToolCollect event")
+        end
+    end
     local limit=os.clock()+18
+    local function patrol(pos)
+        if not inside(pos,margin) then pos=goal end
+        local deadline=os.clock()+2.5
+        local returning=false
+        human:MoveTo(pos)
+        while active() and os.clock()<deadline and os.clock()<limit do
+            if not inside(root.Position,margin*0.55) and not returning then
+                returning=true
+                pos=goal
+                human:MoveTo(goal)
+            end
+            collect()
+            if flat(root.Position-pos).Magnitude<2.5 then return end
+            task.wait()
+        end
+    end
     local visited={}
-    local radius=zone and math.clamp(math.min(zone.Size.X,zone.Size.Z)*0.35,2,10) or 8
+    local radius=math.min(10,math.min(halfX,halfZ)-margin-0.25)
     local circuit={Vector3.new(1,0,0),Vector3.new(0,0,1),Vector3.new(-1,0,0),Vector3.new(0,0,-1)}
     local cursor=0
     while active() and os.clock()<limit do
@@ -828,7 +903,7 @@ local function gather(root,human,valid,name,cap,objective)
         local tokens=workspace:FindFirstChild("Collectibles")
         if tokens then
             for _,v in ipairs(tokens:GetChildren()) do
-                if v:IsA("BasePart") and v.Transparency<0.9 and not visited[v] and inside(v.Position) then
+                if v:IsA("BasePart") and v.Transparency<0.9 and not visited[v] and inside(v.Position,margin) then
                     local d=(v.Position-root.Position).Magnitude
                     local kind=v:GetAttribute("TokenType") or v.Name
                     local score=(tostring(kind):lower():find("ticket") and 30 or 0)-d
@@ -845,7 +920,7 @@ local function gather(root,human,valid,name,cap,objective)
             local flowers=workspace:FindFirstChild("Flowers")
             for i=1,#circuit do
                 cursor=cursor%#circuit+1
-                local p=goal+circuit[cursor]*radius
+                local p=goal+zone.CFrame:VectorToWorldSpace(circuit[cursor]*radius)
                 if inside(p) then
                     local hit=workspace:Raycast(p+Vector3.new(0,4,0),Vector3.new(0,-12,0),params)
                     if not hit or not flowers or not hit.Instance:IsDescendantOf(flowers)
@@ -853,7 +928,7 @@ local function gather(root,human,valid,name,cap,objective)
                 end
             end
         end
-        if not fieldWalk(root,human,ground(pos or goal),active,name,collect) then break end
+        patrol(pos or goal)
         task.wait()
     end
     endWalk()
