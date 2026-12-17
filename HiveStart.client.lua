@@ -595,7 +595,59 @@ local function pollenField(description, root)
     return chosen
 end
 
+local function fieldWalk(root, human, goal, valid, name, tickCollector)
+    local function distance(p)
+        local d = root.Position - p
+        return Vector2.new(d.X,d.Z).Magnitude
+    end
+    local function arrived()
+        return distance(goal) <= 2.5 and math.abs(root.Position.Y-goal.Y) <= 6
+    end
+    local function follow(point, mode)
+        local best, last = math.huge, os.clock()
+        while valid() and not arrived() do
+            local left = distance(point)
+            if left < 1.6 then return true end
+            if left < best - 0.4 then best, last = left, os.clock() end
+            if os.clock()-last > 1.6 then return false end
+            questActionStatus = string.format('%s %s | %.1f studs | XYZ %.0f %.0f %.0f -> %.0f %.0f %.0f', mode,name,distance(goal),root.Position.X,root.Position.Y,root.Position.Z,goal.X,goal.Y,goal.Z)
+            moving = human
+            human:MoveTo(point)
+            if tickCollector then tickCollector() end
+            task.wait(0.15)
+        end
+        return arrived()
+    end
+    local reason = 'stalled'
+    if valid() and not arrived() then
+        questActionStatus = 'Routing to '..name
+        local path = paths:CreatePath({AgentRadius=1.5, WaypointSpacing=6})
+        local ok = pcall(function() path:ComputeAsync(root.Position,goal) end)
+        local points = ok and path.Status == Enum.PathStatus.Success and path:GetWaypoints() or {}
+        if #points == 0 then reason = tostring(path.Status) end
+        path:Destroy()
+        for _, node in ipairs(points) do
+            if arrived() or not valid() then break end
+            if node.Action == Enum.PathWaypointAction.Jump then human.Jump=true end
+            if not follow(node.Position, 'Path') then break end
+        end
+        if valid() and not arrived() then follow(goal, 'Direct') end
+    end
+    if moving == human then
+        if human.Parent and root.Parent then human:MoveTo(root.Position) end
+        moving=nil
+    end
+    if valid() and not arrived() then
+        questActionStatus=string.format('%s %s | direct stalled %.1f studs away | speed %.1f | anchored %s | %s',name,reason,distance(goal),human.WalkSpeed,tostring(root.Anchored),human:GetState().Name)
+        task.wait(3)
+    end
+    return valid() and arrived()
+end
+
 local function pollenFieldPosition(name)
+    local zones = workspace:FindFirstChild('FlowerZones')
+    local zone = zones and zones:FindFirstChild(name)
+    if zone and zone:IsA('BasePart') then return zone.Position end
     for _, object in ipairs(workspace:GetDescendants()) do
         if object.Name:lower() == name:lower() then
             local pos = targetPosition(object)
@@ -620,7 +672,7 @@ task.spawn(function()
                         local character = player.Character
                         local root = character and character:FindFirstChild("HumanoidRootPart")
                         local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-                        if not root or not humanoid then task.wait(1); continue end
+                        if runActive or not root or not humanoid then task.wait(1); continue end
                         local capacity = number({"Capacity"}) or 200
                         local pollen = number({"Pollen"}) or 0
                         local function valid()
@@ -655,37 +707,35 @@ task.spawn(function()
                                 questActionStatus="Cannot locate pollen field"
                                 task.wait(2)
                             else
-                                questActionStatus=string.format("Gathering %s at %s (%s/%s)",objective.quest,fieldName,tostring(objective.current),tostring(objective.target or "?"))
-                                local goal=Vector3.new(fieldPosition.X,root.Position.Y,fieldPosition.Z)
-                                local function nearField()
-                                    local delta=root.Position-goal
-                                    return math.abs(delta.Y)<=14 and Vector2.new(delta.X,delta.Z).Magnitude<=2
+                                local params = RaycastParams.new()
+                                params.FilterDescendantsInstances = {character}
+                                params.RespectCanCollide = true
+                                local floorHit = workspace:Raycast(fieldPosition + Vector3.new(0,12,0), Vector3.new(0,-60,0), params)
+                                local goal = floorHit and floorHit.Position + Vector3.new(0,3,0) or fieldPosition
+                                local function active()
+                                    if not valid() or runActive or (number({'Pollen'}) or 0) >= capacity-10 then return false end
+                                    local current = pollenObjective()
+                                    return current and current.quest == objective.quest and current.description == objective.description
                                 end
-                                local reached=nearField() or select(1,walkTo(root,humanoid,goal,valid,nearField))
-                                if reached and valid() then
-                                    local collector
-                                    for _, item in ipairs(character:GetChildren()) do
-                                        if item:IsA("Tool") and COLLECTOR_SET[item.Name] then collector=item; break end
-                                    end
-                                    if not collector then
-                                        questActionStatus="Equip a collector to gather pollen"
-                                        task.wait(2)
-                                    else
-                                        local offsets={Vector3.zero,Vector3.new(5,0,0),Vector3.new(0,0,5),Vector3.new(-5,0,0)}
-                                        local step=1
-                                        while valid() do
-                                            local current=pollenObjective()
-                                            if not current or current.quest~=objective.quest or current.description~=objective.description then break end
-                                            if (number({"Pollen"}) or 0) >= (number({"Capacity"}) or 200)-10 then break end
-                                            pcall(function() collector:Activate() end)
-                                            local roam=Vector3.new(fieldPosition.X+offsets[step].X,root.Position.Y,fieldPosition.Z+offsets[step].Z)
-                                            step=step%#offsets+1
-                                            if (root.Position-roam).Magnitude>4 then
-                                                local function nearRoam() return (root.Position-roam).Magnitude<=4 end
-                                                walkTo(root,humanoid,roam,valid,nearRoam)
+                                if fieldWalk(root,humanoid,goal,active,fieldName) then
+                                    local offsets={Vector3.new(8,0,0),Vector3.new(0,0,8),Vector3.new(-8,0,0),Vector3.new(0,0,-8)}
+                                    local step, nextClick = 1, 0
+                                    local function collect()
+                                        if os.clock()<nextClick or (root.Position-goal).Magnitude>13 then return end
+                                        nextClick=os.clock()+0.6
+                                        for _, tool in ipairs(character:GetChildren()) do
+                                            if tool:IsA('Tool') and COLLECTOR_SET[tool.Name] then
+                                                tool:Activate()
+                                                return
                                             end
-                                            task.wait(0.6)
                                         end
+                                        questActionStatus='Patrolling '..fieldName..' | collector Tool missing'
+                                    end
+                                    while active() and (root.Position-goal).Magnitude<=13 do
+                                        collect()
+                                        if not fieldWalk(root,humanoid,goal+offsets[step],active,fieldName,collect) then break end
+                                        step=step%#offsets+1
+                                        task.wait(0.25)
                                     end
                                 end
                             end
@@ -716,5 +766,4 @@ task.spawn(function()
         task.wait(0.15)
     end
 end)
-
 
