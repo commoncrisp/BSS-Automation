@@ -1,5 +1,5 @@
 -- Only run in the configured multiplayer test place.
-local TEST_PLACE_ID = 1932640962
+local TEST_PLACE_ID = 1537690962
 if game.PlaceId ~= TEST_PLACE_ID then
     warn(("HiveStart stopped. Expected place %d, got %d."):format(TEST_PLACE_ID, game.PlaceId))
     return
