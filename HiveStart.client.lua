@@ -700,3 +700,19 @@ task.spawn(function()
         task.wait(1)
     end
 end)
+
+
+-- Release the collector between Activate calls so each cycle is a fresh click.
+task.spawn(function()
+    while not stopped and gui.Parent do
+        local character = player.Character
+        if character then
+            for _, tool in ipairs(character:GetChildren()) do
+                if tool:IsA("Tool") and COLLECTOR_SET[tool.Name] then
+                    pcall(function() tool:Deactivate() end)
+                end
+            end
+        end
+        task.wait(0.15)
+    end
+end)
