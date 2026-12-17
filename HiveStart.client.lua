@@ -14,7 +14,7 @@ gui.Name = "HiveStart"
 gui.ResetOnSpawn = false
 gui.Parent = playerGui
 local label = Instance.new("TextLabel")
-label.Size = UDim2.new(0.9,0,0,116)
+label.Size = UDim2.new(0.9,0,0,144)
 label.Position = UDim2.fromScale(0.05,0.04)
 label.TextWrapped = true
 label.TextSize = 16
@@ -23,7 +23,7 @@ label.TextColor3 = Color3.fromRGB(252,226,152)
 label.Parent = gui
 local stop = Instance.new("TextButton")
 stop.Size = UDim2.fromOffset(126,32)
-stop.Position = UDim2.new(0.5,-63,0.04,116)
+stop.Position = UDim2.new(0.5,-63,0.04,144)
 stop.Text = "Stop / close"
 stop.Parent = gui
 local stopped, moving = false, nil
@@ -48,15 +48,71 @@ local function number(path, alias)
     end
 end
 
+local BEE_NAMES = {"Basic", "Bomber", "Brave", "Bumble", "Cool", "Hasty", "Looker", "Rad", "Rascal", "Stubborn", "Bubble", "Bucko", "Commander", "Demo", "Exhausted", "Fire", "Frosty", "Honey", "Rage", "Riley", "Shocked", "Baby", "Carpenter", "Demon", "Diamond", "Lion", "Music", "Ninja", "Shy", "Buoyant", "Fuzzy", "Precise", "Spicy", "Tadpole", "Vector", "Cobalt", "Crimson", "Digital", "Festive", "Gummy", "Photon", "Puppy", "Tabby", "Vicious", "Windy"}
+
+local function detectedBeeCount()
+    local hives = workspace:FindFirstChild("Honeycombs")
+    if not hives then return nil end
+
+    for _, hive in ipairs(hives:GetChildren()) do
+        local owner = hive:FindFirstChild("Owner")
+        if owner and tostring(owner.Value) == player.Name then
+            local cells = hive:FindFirstChild("Cells") or hive:FindFirstChild("Slots") or hive
+            local count = 0
+            for _, cell in ipairs(cells:GetChildren()) do
+                local occupied = false
+                for _, obj in ipairs(cell:GetDescendants()) do
+                    if obj:IsA("StringValue") then
+                        local value = tostring(obj.Value)
+                        for _, beeName in ipairs(BEE_NAMES) do
+                            if value:find(beeName, 1, true) then
+                                occupied = true
+                                break
+                            end
+                        end
+                        if occupied then break end
+                    end
+                end
+                if occupied then count = count + 1 end
+            end
+            return count
+        end
+    end
+end
+
+local function inventoryText()
+    local function item(key, alias)
+        local value = number({"Eggs", key}, alias)
+        return value == nil and "?" or tostring(value)
+    end
+    return "Inventory: Basic " .. item("Basic", "BasicEggs")
+        .. " | Silver " .. item("Silver")
+        .. " | Tickets " .. item("Ticket")
+        .. " | Royal Jelly " .. item("RoyalJelly")
+end
+
 local function show(status)
     if stopped then return end
     local honey = number({"Honey"})
     local pollen = number({"Pollen"})
     local capacity = number({"Capacity"})
+    if capacity == nil then
+        for _, container in pairs({player.Character, player:FindFirstChildOfClass("Backpack")}) do
+            if container then
+                for _, item in ipairs(container:GetChildren()) do
+                    if item.Name == "Pouch" then capacity = 200 end
+                    if item.Name == "Jar" then capacity = 750 end
+                end
+            end
+        end
+    end
     local bees = number({"BeeCount"})
+    if bees == nil then bees = detectedBeeCount() end
     local eggs = number({"Eggs","Basic"}, "BasicEggs")
-    label.Text = string.format("Honey %s    Pollen %s/%s    Bees %s    Basic eggs %s\n%s\n? = unavailable",
-        honey or "?", pollen or "?", capacity or "?", bees or "?", eggs or "?", status)
+    label.Text = string.format(
+        "Honey %s | Pollen %s/%s | Bees %s | Basic eggs %s\n%s\n%s",
+        honey or "?", pollen or "?", capacity or "?", bees or "?", eggs or "?",
+        inventoryText(), status)
     return honey ~= nil or pollen ~= nil or bees ~= nil or eggs ~= nil
 end
 
@@ -190,4 +246,14 @@ local function run()
     show("No remaining reachable free hive.")
 end
 local ok, err = pcall(run)
-if not ok and not stopped then label.Text = "Stopped: "..tostring(err) end
+if not ok and not stopped then
+    label.Text = "Stopped: "..tostring(err)
+end
+if ok then
+    task.spawn(function()
+        while not stopped and gui.Parent do
+            task.wait(1)
+            show("Live player state")
+        end
+    end)
+end
