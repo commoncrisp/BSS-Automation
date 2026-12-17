@@ -14,22 +14,29 @@ gui.Name = "HiveStart"
 gui.ResetOnSpawn = false
 gui.Parent = playerGui
 local label = Instance.new("TextLabel")
-label.Size = UDim2.new(0.9,0,0,144)
+label.Size = UDim2.new(0.9,0,0,204)
 label.Position = UDim2.fromScale(0.05,0.04)
 label.TextWrapped = true
-label.TextSize = 16
+label.TextSize = 14
+label.TextYAlignment = Enum.TextYAlignment.Top
+label.TextXAlignment = Enum.TextXAlignment.Left
 label.BackgroundColor3 = Color3.fromRGB(24,33,44)
 label.TextColor3 = Color3.fromRGB(252,226,152)
 label.Parent = gui
 local stop = Instance.new("TextButton")
 stop.Size = UDim2.fromOffset(126,32)
-stop.Position = UDim2.new(0.5,-63,0.04,144)
+stop.Position = UDim2.new(0.5,-63,0.04,204)
 stop.Text = "Stop / close"
 stop.Parent = gui
 local stopped, moving = false, nil
 stop.Activated:Connect(function()
     stopped = true
-    if moving then moving:Move(Vector3.zero) end
+    if moving then
+        local character = player.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if root then moving:MoveTo(root.Position) end
+        moving:Move(Vector3.zero)
+    end
     gui:Destroy()
 end)
 
@@ -49,35 +56,66 @@ local function number(path, alias)
 end
 
 local BEE_NAMES = {"Basic", "Bomber", "Brave", "Bumble", "Cool", "Hasty", "Looker", "Rad", "Rascal", "Stubborn", "Bubble", "Bucko", "Commander", "Demo", "Exhausted", "Fire", "Frosty", "Honey", "Rage", "Riley", "Shocked", "Baby", "Carpenter", "Demon", "Diamond", "Lion", "Music", "Ninja", "Shy", "Buoyant", "Fuzzy", "Precise", "Spicy", "Tadpole", "Vector", "Cobalt", "Crimson", "Digital", "Festive", "Gummy", "Photon", "Puppy", "Tabby", "Vicious", "Windy"}
+local COLLECTOR_TIERS = {"Scooper", "Rake", "Clippers", "Magnet", "Vacuum", "Super-Scooper", "Pulsar", "Electro-Magnet", "Scissors", "Honey Dipper", "Bubble Wand", "Scythe", "Sticker-Seeker", "Golden Rake", "Spark Staff", "Porcelain Dipper", "Petal Wand", "Tide Popper", "Dark Scythe", "Gummyballer"}
+local BACKPACK_TIERS = {"Pouch", "Jar", "Backpack", "Canister", "Mega-Jug", "Compressor", "Elite Barrel", "Port-O-Hive", "Blue Port-O-Hive", "Red Port-O-Hive", "Porcelain Port-O-Hive", "Coconut Canister"}
 
-local function detectedBeeCount()
+local function findOwnedHive()
     local hives = workspace:FindFirstChild("Honeycombs")
     if not hives then return nil end
-
     for _, hive in ipairs(hives:GetChildren()) do
         local owner = hive:FindFirstChild("Owner")
-        if owner and tostring(owner.Value) == player.Name then
-            local cells = hive:FindFirstChild("Cells") or hive:FindFirstChild("Slots") or hive
-            local count = 0
-            for _, cell in ipairs(cells:GetChildren()) do
-                local occupied = false
-                for _, obj in ipairs(cell:GetDescendants()) do
-                    if obj:IsA("StringValue") then
-                        local value = tostring(obj.Value)
-                        for _, beeName in ipairs(BEE_NAMES) do
-                            if value:find(beeName, 1, true) then
-                                occupied = true
-                                break
-                            end
-                        end
-                        if occupied then break end
-                    end
-                end
-                if occupied then count = count + 1 end
-            end
-            return count
+        if owner and (owner.Value == player or tostring(owner.Value) == player.Name) then
+            return hive
         end
     end
+end
+
+local function scanHive()
+    local hive = findOwnedHive()
+    if not hive then return nil end
+    local cellsFolder = hive:FindFirstChild("Cells") or hive:FindFirstChild("Slots") or hive
+    local result = {name = hive.Name, total = 0, empty = 0, cells = {}, bees = {}}
+    for _, cell in ipairs(cellsFolder:GetChildren()) do
+        result.total = result.total + 1
+        local entry = {slot = cell.Name, bee = nil, gifted = false}
+        entry.gifted = cell:GetAttribute("Gifted") == true or cell:GetAttribute("IsGifted") == true
+        for _, object in ipairs(cell:GetDescendants()) do
+            if object:GetAttribute("Gifted") == true or object:GetAttribute("IsGifted") == true then
+                entry.gifted = true
+            end
+            if object:IsA("ValueBase") then
+                local value = tostring(object.Value)
+                if not entry.bee then
+                    for _, beeName in ipairs(BEE_NAMES) do
+                        if value:find(beeName, 1, true) then
+                            entry.bee = beeName
+                            break
+                        end
+                    end
+                end
+                if object.Name:lower():find("gifted", 1, true) then
+                    if object:IsA("BoolValue") and object.Value == true or value:lower() == "true" then
+                        entry.gifted = true
+                    end
+                end
+                if object:IsA("StringValue") and value:lower():find("gifted", 1, true) then
+                    entry.gifted = true
+                end
+            end
+        end
+        table.insert(result.cells, entry)
+        if entry.bee then
+            table.insert(result.bees, entry)
+        else
+            result.empty = result.empty + 1
+        end
+    end
+    return result
+end
+
+local function detectedBeeCount()
+    local hive = scanHive()
+    return hive and #hive.bees or nil
 end
 
 local function inventoryText()
@@ -91,29 +129,146 @@ local function inventoryText()
         .. " | Royal Jelly " .. item("RoyalJelly")
 end
 
+local function tierSet(list)
+    local set = {}
+    for index, name in ipairs(list) do set[name] = index end
+    return set
+end
+
+local COLLECTOR_SET = tierSet(COLLECTOR_TIERS)
+local BACKPACK_SET = tierSet(BACKPACK_TIERS)
+
+local function equippedItem(set)
+    local character = player.Character
+    if character then
+        for _, item in ipairs(character:GetChildren()) do
+            if set[item.Name] then return item.Name end
+        end
+    end
+end
+
+local function ownedItem(cacheKey, set)
+    if not cache then return nil end
+    local ok, items = pcall(function() return cache:Get({cacheKey}) end)
+    if not ok or type(items) ~= "table" then return nil end
+    local best, bestTier = nil, 0
+    for key, value in pairs(items) do
+        local candidate = type(value) == "string" and value or (value == true and type(key) == "string" and key)
+        local tier = candidate and set[candidate]
+        if tier and tier > bestTier then best, bestTier = candidate, tier end
+    end
+    return best
+end
+
+local function equipmentText()
+    local equippedCollector = equippedItem(COLLECTOR_SET)
+    local ownedCollector = ownedItem("Collectors", COLLECTOR_SET)
+    local equippedBackpack = equippedItem(BACKPACK_SET)
+    local ownedBackpack = ownedItem("Backpacks", BACKPACK_SET)
+    local collector = equippedCollector or (ownedCollector and (ownedCollector .. " owned")) or "?"
+    local backpack = equippedBackpack or (ownedBackpack and (ownedBackpack .. " owned")) or "?"
+    return "Gear: collector " .. collector .. " | backpack " .. backpack
+end
+
+local function hiveText(hive)
+    if not hive then return "Hive: no owned hive detected" end
+    local occupied, emptySlots = {}, {}
+    for _, cell in ipairs(hive.cells) do
+        if cell.bee and #occupied < 5 then
+            table.insert(occupied, cell.slot .. ":" .. cell.bee .. (cell.gifted and "★" or ""))
+        elseif not cell.bee and #emptySlots < 3 then
+            table.insert(emptySlots, cell.slot)
+        end
+    end
+    local cells = #occupied > 0 and table.concat(occupied, ", ") or "none"
+    local empty = #emptySlots > 0 and " (e.g. " .. table.concat(emptySlots, ", ") .. ")" or ""
+    return string.format("Hive: %d bees, %d/%d cells; %d empty%s | %s", #hive.bees, #hive.bees, hive.total, hive.empty, empty, cells)
+end
+
+local function questText()
+    local found, seen = {}, {}
+    for _, object in ipairs(playerGui:GetDescendants()) do
+        if object:IsA("TextLabel") and object.Visible then
+            local inQuest = false
+            local ancestor = object.Parent
+            while ancestor and ancestor ~= playerGui do
+                local name = ancestor.Name:lower()
+                if name:find("quest", 1, true) or name:find("blackbear", 1, true) then
+                    inQuest = true
+                    break
+                end
+                ancestor = ancestor.Parent
+            end
+            local value = object.Text:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+            if value ~= "" and (inQuest or value:lower():find("quest", 1, true)) and not seen[value] then
+                seen[value] = true
+                table.insert(found, value:sub(1, 55))
+                if #found >= 3 then break end
+            end
+        end
+    end
+    if #found == 0 then return "Quest UI: no visible details" end
+    return ("Quest: " .. table.concat(found, " | ")):sub(1, 140)
+end
+
+local MAP_TARGETS = {{"Bear", "Black Bear"}, {"EggShop", "Basic Egg Shop"}, {"NoobShop", "Noob Shop"}, {"Sun", "Sunflower Field"}, {"Dan", "Dandelion Field"}, {"Mush", "Mushroom Field"}, {"Blue", "Blue Flower Field"}, {"Clover", "Clover Field"}}
+local mapTextCache = "Map XZ: scanning"
+local nextMapScan = 0
+
+local function targetPosition(target)
+    if target:IsA("BasePart") then return target.Position end
+    if target:IsA("Attachment") then return target.WorldPosition end
+    if target:IsA("Model") then
+        local ok, position = pcall(function() return target:GetPivot().Position end)
+        if ok then return position end
+    end
+    local part = target:FindFirstChildWhichIsA("BasePart", true)
+    return part and part.Position or nil
+end
+
+local function mapText()
+    if os.clock() < nextMapScan then return mapTextCache end
+    local wanted = {}
+    for _, entry in ipairs(MAP_TARGETS) do wanted[entry[2]:lower()] = entry[1] end
+    local found = {}
+    for _, object in ipairs(workspace:GetDescendants()) do
+        local label = wanted[object.Name:lower()]
+        if label and not found[label] then
+            local position = targetPosition(object)
+            if position then
+                found[label] = string.format("%s %.1f,%.1f", label, position.X, position.Z)
+            end
+        end
+    end
+    local rows = {}
+    for _, entry in ipairs(MAP_TARGETS) do
+        if found[entry[1]] then table.insert(rows, found[entry[1]]) end
+    end
+    mapTextCache = #rows > 0 and "Map XZ: " .. table.concat(rows, "; ") or "Map XZ: targets not found"
+    nextMapScan = os.clock() + 10
+    return mapTextCache
+end
+
 local function show(status)
     if stopped then return end
     local honey = number({"Honey"})
     local pollen = number({"Pollen"})
     local capacity = number({"Capacity"})
-    if capacity == nil then
-        for _, container in pairs({player.Character, player:FindFirstChildOfClass("Backpack")}) do
-            if container then
-                for _, item in ipairs(container:GetChildren()) do
-                    if item.Name == "Pouch" then capacity = 200 end
-                    if item.Name == "Jar" then capacity = 750 end
-                end
-            end
+    if capacity == nil and player.Character then
+        for _, item in ipairs(player.Character:GetChildren()) do
+            if item.Name == "Pouch" then capacity = 200 end
+            if item.Name == "Jar" then capacity = 750 end
         end
     end
+    local hive = scanHive()
     local bees = number({"BeeCount"})
-    if bees == nil then bees = detectedBeeCount() end
-    local eggs = number({"Eggs","Basic"}, "BasicEggs")
+    if bees == nil then bees = hive and #hive.bees or nil end
+    local eggs = number({"Eggs", "Basic"}, "BasicEggs")
     label.Text = string.format(
-        "Honey %s | Pollen %s/%s | Bees %s | Basic eggs %s\n%s\n%s",
+        "Honey %s | Pollen %s/%s | Bees %s | Basic eggs %s\n%s\n%s\n%s\n%s\n%s\n%s",
         honey or "?", pollen or "?", capacity or "?", bees or "?", eggs or "?",
-        inventoryText(), status)
-    return honey ~= nil or pollen ~= nil or bees ~= nil or eggs ~= nil
+        inventoryText(), equipmentText(), hiveText(hive), questText(), mapText(), status)
+    return honey ~= nil or pollen ~= nil or bees ~= nil or eggs ~= nil or hive ~= nil
 end
 
 local function owner(hive)
@@ -137,6 +292,31 @@ local function destination(h, id)
     if pad and pad:IsA("BasePart") then return pad.Position end
     if pad and pad:IsA("Attachment") then return pad.WorldPosition end
     return Vector3.new(platformX[id], 5.9, 330.6)
+end
+
+local function walkTo(root, humanoid, goal, valid, near)
+    for attempt = 1, 3 do
+        if not valid() then return false, "interrupted" end
+        if near() then return true end
+        local path = paths:CreatePath()
+        local computed = pcall(function() path:ComputeAsync(root.Position, goal) end)
+        if computed and path.Status == Enum.PathStatus.Success then
+            for _, point in ipairs(path:GetWaypoints()) do
+                if not valid() then path:Destroy(); return false, "interrupted" end
+                if near() then break end
+                if point.Action == Enum.PathWaypointAction.Jump then humanoid.Jump = true end
+                moving = humanoid
+                humanoid:MoveTo(point.Position)
+                local reached = humanoid.MoveToFinished:Wait()
+                moving = nil
+                if not reached then break end
+            end
+        end
+        path:Destroy()
+        if near() then return true end
+        if not valid() then return false, "interrupted" end
+    end
+    return false, "path failed after 3 attempts"
 end
 
 local function run()
@@ -210,20 +390,8 @@ local function run()
         end
         show("Walking to hive "..id.." ("..best.Name..")")
         if valid() and not near() then
-            local path = paths:CreatePath()
-            local computed = pcall(function() path:ComputeAsync(root.Position,goal) end)
-            if computed and path.Status == Enum.PathStatus.Success then
-                for _, point in ipairs(path:GetWaypoints()) do
-                    if not valid() or near() then break end
-                    if point.Action == Enum.PathWaypointAction.Jump then human.Jump = true end
-                    moving = human
-                    human:MoveTo(point.Position)
-                    local reached = human.MoveToFinished:Wait()
-                    moving = nil
-                    if not reached then break end
-                end
-            end
-            path:Destroy()
+            local reached, reason = walkTo(root, human, goal, valid, near)
+            if not reached then return show("Could not reach hive " .. id .. ": " .. reason) end
         end
         if valid() and near() then
             show("At hive "..id..". Checking ownership...")
@@ -245,15 +413,32 @@ local function run()
     end
     show("No remaining reachable free hive.")
 end
-local ok, err = pcall(run)
-if not ok and not stopped then
-    label.Text = "Stopped: "..tostring(err)
+local runActive = false
+local function runSafely()
+    if runActive or stopped then return end
+    runActive = true
+    local ok, err = pcall(run)
+    runActive = false
+    if not ok and not stopped then
+        label.Text = "Stopped: " .. tostring(err)
+    end
 end
-if ok then
+
+player.CharacterAdded:Connect(function()
     task.spawn(function()
-        while not stopped and gui.Parent do
-            task.wait(1)
-            show("Live player state")
+        while runActive and not stopped do task.wait(0.25) end
+        if not stopped then
+            task.wait(0.5)
+            show("Restarting after respawn")
+            runSafely()
         end
     end)
-end
+end)
+
+runSafely()
+task.spawn(function()
+    while not stopped and gui.Parent do
+        task.wait(1)
+        show("Live player state")
+    end
+end)
